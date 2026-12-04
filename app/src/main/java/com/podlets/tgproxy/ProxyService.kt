@@ -7,6 +7,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -27,6 +31,10 @@ class ProxyService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var statsJob: Job? = null
     private var restartJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkDebounceJob: Job? = null
+    private var lastActiveTrafficAtMs: Long = 0L
+    private var lastObservedTotalBytes: Double = -1.0
     private var lastNotificationContent: String = ""
     private var lastNotificationAtMs: Long = 0L
     private var notificationStartedAtMs: Long = 0L
@@ -64,6 +72,8 @@ class ProxyService : Service() {
         // Wakelock refresh interval (25 min, re-acquire before 30-min timeout)
         private const val WAKELOCK_TIMEOUT_MS = 30L * 60 * 1000
         private const val WAKELOCK_REFRESH_MS = 25L * 60 * 1000
+        private const val WAKELOCK_IDLE_RELEASE_MS = 45_000L
+        private const val NETWORK_CHANGE_DEBOUNCE_MS = 1_500L
 
         // Stats/notification update interval
         private const val STATS_UPDATE_MS = 3_000L
@@ -112,7 +122,8 @@ class ProxyService : Service() {
                     Log.w(TAG, "Service restarted by system, re-starting proxy")
                     startProxy(lastBindIp, lastPort, lastIps, lastPoolSize, lastCfEnabled, lastCfPriority, lastCfDomain, lastSecretKey)
                 } else {
-                    stopSelf()
+                    Log.w(TAG, "Service restarted by system, loading saved settings")
+                    startProxyFromSavedSettings()
                 }
             }
         }
@@ -154,7 +165,10 @@ class ProxyService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
+        lastActiveTrafficAtMs = System.currentTimeMillis()
+        lastObservedTotalBytes = -1.0
         acquireWakeLock()
+        registerNetworkCallback()
         stopInProgress = false
 
         serviceScope.launch(Dispatchers.IO) {
@@ -222,7 +236,10 @@ class ProxyService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
+        lastActiveTrafficAtMs = System.currentTimeMillis()
+        lastObservedTotalBytes = -1.0
         acquireWakeLock()
+        registerNetworkCallback()
         stopInProgress = false
 
         runProxyThread(bindIp, port, ips, poolSize, cfEnabled, cfPriority, cfDomain, secretKey)
@@ -266,7 +283,7 @@ class ProxyService : Service() {
                     }
                 }
             } catch (e: Throwable) {
-                Log.e(TAG, "Failed to start proxy via JNA", e)
+                Log.e(TAG, "Failed to start proxy via JNI", e)
                 serviceScope.launch {
                     updateNotification(getString(R.string.notification_error, e.message ?: ""), force = true)
                     delay(3000.milliseconds)
@@ -282,11 +299,13 @@ class ProxyService : Service() {
         // Stats updater. Notification updates are throttled so the system keeps
         // a stable foreground entry instead of constantly reordering it.
         statsJob = serviceScope.launch {
-            // WakeLock refresh sub-job: re-acquire before system timeout
+            // WakeLock refresh sub-job: re-acquire only while WakeLock is actively held
             launch {
                 while (isActive) {
                     delay(WAKELOCK_REFRESH_MS.milliseconds)
-                    refreshWakeLock()
+                    if (wakeLock?.isHeld == true) {
+                        refreshWakeLock()
+                    }
                 }
             }
 
@@ -301,6 +320,7 @@ class ProxyService : Service() {
                         
                         val totalBytes = parseHumanBytes(upRaw) + parseHumanBytes(downRaw)
                         val active = activeConns.toIntOrNull() ?: 0
+                        updateAdaptiveWakeLock(active, totalBytes)
                         val text = getString(R.string.notification_traffic, formatBytes(totalBytes), active)
                         updateNotification(text)
                     } catch (e: Exception) {
@@ -393,6 +413,7 @@ class ProxyService : Service() {
         restartJob = null
         statsJob?.cancel()
         statsJob = null
+        unregisterNetworkCallback()
         serviceScope.launch {
             updateNotification(getString(R.string.notification_stopping), force = true)
             requestNativeStop("stop")
@@ -444,6 +465,79 @@ class ProxyService : Service() {
             Log.w(TAG, "onTaskRemoved: proxy is running, service stays alive")
             // The service continues because stopWithTask=false in manifest
             // No action needed — the service keeps running.
+        }
+    }
+
+    private fun updateAdaptiveWakeLock(activeConnections: Int, totalBytes: Double) {
+        val now = System.currentTimeMillis()
+        val trafficMoved = lastObservedTotalBytes >= 0.0 && totalBytes > lastObservedTotalBytes
+        lastObservedTotalBytes = totalBytes
+
+        if (activeConnections > 0 || trafficMoved) {
+            lastActiveTrafficAtMs = now
+            if (wakeLock?.isHeld != true) {
+                acquireWakeLock()
+            }
+        } else if (wakeLock?.isHeld == true && now - lastActiveTrafficAtMs >= WAKELOCK_IDLE_RELEASE_MS) {
+            Log.d(TAG, "Releasing WakeLock after idle period")
+            releaseWakeLock()
+        }
+    }
+
+    private fun registerNetworkCallback() {
+        if (networkCallback != null) return
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        var skippedInitialAvailable = false
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (!skippedInitialAvailable) {
+                    skippedInitialAvailable = true
+                    return
+                }
+                scheduleNetworkReset("onAvailable")
+            }
+
+            override fun onLost(network: Network) {
+                scheduleNetworkReset("onLost")
+            }
+        }
+
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+
+        try {
+            cm.registerNetworkCallback(request, callback)
+            networkCallback = callback
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to register NetworkCallback", e)
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        networkDebounceJob?.cancel()
+        networkDebounceJob = null
+        val callback = networkCallback ?: return
+        networkCallback = null
+        try {
+            val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.unregisterNetworkCallback(callback)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to unregister NetworkCallback", e)
+        }
+    }
+
+    private fun scheduleNetworkReset(reason: String) {
+        if (!_isRunning.value || stopInProgress) return
+        networkDebounceJob?.cancel()
+        networkDebounceJob = serviceScope.launch {
+            delay(NETWORK_CHANGE_DEBOUNCE_MS.milliseconds)
+            if (_isRunning.value && !stopInProgress) {
+                Log.i(TAG, "Network changed ($reason), resetting native connection pools")
+                runCatching { NativeProxy.notifyNetworkChanged() }
+                    .onFailure { Log.w(TAG, "notifyNetworkChanged failed", it) }
+            }
         }
     }
 
@@ -543,24 +637,30 @@ class ProxyService : Service() {
         )
 
         val fullSecret = runCatching { NativeProxy.getSecretWithPrefix() }.getOrNull()
-            ?: if (lastSecretKey.isNotEmpty() && lastSecretKey != "LOADING") "dd$lastSecretKey" else "dd000000000000000000000000000000"
+            ?.takeIf { !it.endsWith("00000000000000000000000000000000") }
+            ?: lastSecretKey.takeIf { it.isNotEmpty() && it != "LOADING" }?.let { "dd$it" }
         val bindIp = lastBindIp.takeIf { it.isNotBlank() } ?: "127.0.0.1"
         val port = if (lastPort > 0) lastPort else 1443
-        val tgUri = "tg://proxy?server=$bindIp&port=$port&secret=$fullSecret"
-        val connectIntent = Intent(Intent.ACTION_VIEW, Uri.parse(tgUri)).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        val connectPendingIntent = PendingIntent.getActivity(
-            this, 3, connectIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Telegram WS Proxy")
             .setContentText(content)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(openPendingIntent) // Tap notification → open app
-            .addAction(R.drawable.ic_notification, getString(R.string.notification_connect_proxy), connectPendingIntent)
+
+        if (fullSecret != null) {
+            val tgUri = "tg://proxy?server=$bindIp&port=$port&secret=$fullSecret"
+            val connectIntent = Intent(Intent.ACTION_VIEW, Uri.parse(tgUri)).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            val connectPendingIntent = PendingIntent.getActivity(
+                this, 3, connectIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(R.drawable.ic_notification, getString(R.string.notification_connect_proxy), connectPendingIntent)
+        }
+
+        return builder
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.notification_disconnect), stopPendingIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -579,6 +679,7 @@ class ProxyService : Service() {
         restartJob = null
         statsJob?.cancel()
         statsJob = null
+        unregisterNetworkCallback()
         releaseWakeLock()
         if (_isRunning.value) {
             updateRunningState(false)

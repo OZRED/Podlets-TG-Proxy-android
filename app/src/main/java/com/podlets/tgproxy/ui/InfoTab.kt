@@ -312,8 +312,18 @@ fun InfoTab(settingsStore: SettingsStore) {
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                         HelpSection(
-                            title = stringResource(R.string.autostart),
+                            title = stringResource(R.string.autostart_title),
                             text = stringResource(R.string.help_autostart_text)
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                        HelpSection(
+                            title = stringResource(R.string.help_search_proxy_title),
+                            text = stringResource(R.string.help_search_proxy_text)
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                        HelpSection(
+                            title = stringResource(R.string.help_qs_tile_title),
+                            text = stringResource(R.string.help_qs_tile_text)
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                         HelpSection(

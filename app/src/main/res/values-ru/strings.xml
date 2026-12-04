@@ -42,6 +42,7 @@
     <string name="proxy_sources">Источники поиска прокси</string>
     <string name="proxy_sources_desc">Ссылки на каналы TGStat или списки прокси</string>
     <string name="add_source">Добавить источник</string>
+    <string name="add_action">Добавить</string>
     <string name="status_connecting">Подключение</string>
     <string name="status_connected">Подключено</string>
     <string name="status_disconnected">Отключено</string>
@@ -63,7 +64,9 @@
     <string name="configure_dc_addresses">Настроить адреса DC</string>
     <string name="ws_pool">Пул WS</string>
     <string name="secret_key">Секретный ключ</string>
-    <string name="autostart">Автозапуск при перезагрузке</string>
+    <string name="autostart_title">Автозапуск</string>
+    <string name="autostart_on_app_launch">При запуске приложения</string>
+    <string name="autostart">При перезагрузке устройства</string>
     <string name="dc_addresses">Адреса датацентров</string>
     <string name="media_dcs">Медиа датацентры</string>
     <string name="experimental_mode">Экспериментальный режим</string>
@@ -71,7 +74,7 @@
     <string name="telegram_not_found">Telegram не найден!</string>
     <string name="event_log">Лог событий</string>
     <string name="clear">Очистить</string>
-    <string name="null_logs_disabled">NULL - логи отключены</string>
+    <string name="null_logs_disabled">Логи отключены (выберите INFO или ERROR)</string>
     <string name="info">Информация</string>
     <string name="items_count">%1$d пункта</string>
     <string name="build_report">Собрать отчёт</string>
@@ -89,7 +92,11 @@
     <string name="help_ws_pool_text">Количество заранее подготовленных WebSocket-соединений. Больший пул может уменьшить задержку при первом подключении и загрузке медиа, но увеличивает число фоновых соединений. Для большинства сценариев достаточно 2-4; повышать значение стоит только если реально видна польза на вашей сети.</string>
     <string name="help_secret_key_text">Специальный 16-байтовый ключ шифрования MTProto. Меняйте его только в случае, если старой ссылкой для подключения завладели посторонние.</string>
     <string name="help_experimental_text">Открывает ручную настройку всех обычных и media-датацентров: DC1, DC3, DC5, DC203 и их media-вариантов. Он нужен для диагностики, тестов и нестандартных маршрутов. Если у вас нет явной задачи под ручную маршрутизацию, лучше держать этот режим выключенным.</string>
-    <string name="help_autostart_text">Включает попытку поднять прокси автоматически после перезагрузки устройства. Это удобно, если вы используете локальный прокси постоянно. На некоторых прошивках запуск может произойти не мгновенно: система иногда завершает его только после полной загрузки Android или первого разблокирования.</string>
+    <string name="help_autostart_text">Поддерживает два режима: «При запуске приложения» (автоматически поднимает локальный прокси при открытии приложения без перехода в Telegram) и «При перезагрузке устройства» (запуск после старта Android). На некоторых прошивках (MIUI, HyperOS, ColorOS) для автозапуска после перезагрузки нужно разрешить фоновый автозапуск и отключить оптимизацию батареи в настройках телефона.</string>
+    <string name="help_search_proxy_title">Поиск публичных прокси (MTProto)</string>
+    <string name="help_search_proxy_text">Вкладка «Поиск» собирает прокси из открытых источников (список лент можно менять в Настройках) и проверяет их в 2 фазы: быстрый TCP-пинг и реальное MTProto-рукопожатие. Также поддерживается проверка своих списков прокси, массовое копирование и открытие Топ-5 в Telegram.</string>
+    <string name="help_qs_tile_title">Плитка быстрых настроек</string>
+    <string name="help_qs_tile_text">Вы можете добавить плитку Podlets TG Proxy в шторку быстрых настроек Android, чтобы включать и выключать локальный прокси в одно касание без открытия приложения (при включении сразу открывается подключение в Telegram).</string>
     <string name="help_slow_connect_title">Если долго подключается</string>
     <string name="help_slow_connect_text">Если после запуска прокси Telegram долго висит на подключении, это обычно означает неудачный текущий маршрут, а не падение приложения. В такой ситуации полезно быстро перезапустить прокси и сравнить поведение с включенным и выключенным CloudFlare.</string>
     <string name="understood">Понятно</string>

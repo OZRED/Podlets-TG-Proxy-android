@@ -3,7 +3,9 @@ package com.podlets.tgproxy.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import com.podlets.tgproxy.R
 import com.podlets.tgproxy.data.TelegramLinkBuilder
@@ -70,7 +72,12 @@ object TelegramLauncher {
         )
         val resolved = tgPackages.firstOrNull { pkg ->
             try {
-                pm.getPackageInfo(pkg, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkg, 0)
+                }
                 true
             } catch (_: Exception) {
                 false

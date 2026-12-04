@@ -95,6 +95,7 @@ fun SettingsTab(settingsStore: SettingsStore) {
     val savedCustomDomainEnabled by settingsStore.customCfDomainEnabled.collectAsStateWithLifecycle(initialValue = false)
     val savedCustomDomain by settingsStore.customCfDomain.collectAsStateWithLifecycle(initialValue = "")
     val autoStartOnBoot by settingsStore.autoStartOnBoot.collectAsStateWithLifecycle(initialValue = false)
+    val autoStartOnAppLaunch by settingsStore.autoStartOnAppLaunch.collectAsStateWithLifecycle(initialValue = false)
     val savedSecretKey by settingsStore.secretKey.collectAsStateWithLifecycle(initialValue = "LOADING")
     val savedSources by settingsStore.proxyFeedSources.collectAsStateWithLifecycle(initialValue = emptyList())
     var showAddSourceDialog by remember { mutableStateOf(false) }
@@ -295,6 +296,38 @@ fun SettingsTab(settingsStore: SettingsStore) {
                         Text(stringResource(com.podlets.tgproxy.R.string.configure_dc_addresses), fontWeight = FontWeight.SemiBold)
                     }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Cloud, null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            "CloudFlare CDN",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Switch(
+                        checked = cfEnabled,
+                        onCheckedChange = {
+                            cfEnabled = it
+                            isDcAuto = it
+                            scheduleSave()
+                        },
+                        enabled = !isRunning
+                    )
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
@@ -383,47 +416,11 @@ fun SettingsTab(settingsStore: SettingsStore) {
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Cloud, null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        "CloudFlare CDN",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Switch(
-                    checked = cfEnabled,
-                    onCheckedChange = {
-                        cfEnabled = it
-                        isDcAuto = it
-                        scheduleSave()
-                    },
-                    enabled = !isRunning
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -433,18 +430,48 @@ fun SettingsTab(settingsStore: SettingsStore) {
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        stringResource(com.podlets.tgproxy.R.string.autostart),
+                        stringResource(com.podlets.tgproxy.R.string.autostart_title),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                Switch(
-                    checked = autoStartOnBoot,
-                    onCheckedChange = { enabled ->
-                        scope.launch { settingsStore.saveAutoStartOnBoot(enabled) }
-                    }
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(com.podlets.tgproxy.R.string.autostart_on_app_launch),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = autoStartOnAppLaunch,
+                        onCheckedChange = { enabled ->
+                            scope.launch { settingsStore.saveAutoStartOnAppLaunch(enabled) }
+                        }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(com.podlets.tgproxy.R.string.autostart),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = autoStartOnBoot,
+                        onCheckedChange = { enabled ->
+                            scope.launch { settingsStore.saveAutoStartOnBoot(enabled) }
+                        }
+                    )
+                }
             }
         }
 
@@ -542,7 +569,7 @@ fun SettingsTab(settingsStore: SettingsStore) {
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(com.podlets.tgproxy.R.string.add_source))
+                        Text(stringResource(com.podlets.tgproxy.R.string.add_action))
                     }
 
                     OutlinedButton(

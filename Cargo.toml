@@ -1,6 +1,6 @@
 [package]
 name = "tgwsproxy"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 
 [lib]
@@ -25,6 +25,7 @@ hex = "0.4"
 rand = "0.8"
 byteorder = "1"
 socket2 = "0.5"
+jni = { version = "0.21", default-features = false }
 
 # HTTP-клиент для DoH/GitHub без TLS-дублирования: используем reqwest на rustls
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "blocking"] }
@@ -32,7 +33,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(target_os = "android")'.dependencies]
-android_logger = "0.14"
 log = "0.4"
 
 [profile.release]

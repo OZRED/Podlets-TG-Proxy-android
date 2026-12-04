@@ -20,7 +20,7 @@ class SettingsStore(private val context: Context) {
         const val DEFAULT_DIRECT_DC2_IP = "149.154.167.220"
         const val DEFAULT_DIRECT_DC4_IP = "149.154.167.220"
         private const val LEGACY_DIRECT_DC_IP = "149.154.167.220"
-        const val DEFAULT_LOG_SHOW_INFO = true
+        const val DEFAULT_LOG_SHOW_INFO = false
         const val DEFAULT_LOG_SHOW_ERROR = false
         const val DEFAULT_PROXY_FEED_SOURCES = "https://tgstat.com/channel/@ProxyMTProto\nhttps://tgstat.ru/channel/@ProxyMTProto"
         const val DEFAULT_PROXY_CHECK_TIMEOUT_MS = 5000
@@ -44,11 +44,10 @@ class SettingsStore(private val context: Context) {
         val CUSTOM_CF_DOMAIN_ENABLED = booleanPreferencesKey("custom_cf_domain_enabled")
         val CUSTOM_CF_DOMAIN = stringPreferencesKey("custom_cf_domain")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
+        val AUTO_START_ON_APP_LAUNCH = booleanPreferencesKey("auto_start_on_app_launch")
         val SECRET_KEY = stringPreferencesKey("secret_key")
-        val LOG_SHOW_DEBUG = booleanPreferencesKey("log_show_debug")
         val LOG_SHOW_INFO = booleanPreferencesKey("log_show_info")
         val LOG_SHOW_ERROR = booleanPreferencesKey("log_show_error")
-        val LOG_SHOW_NULL = booleanPreferencesKey("log_show_null")
         val IS_EXPERIMENTAL_MODE = booleanPreferencesKey("is_experimental_mode")
         val LAST_ACTIVE_TAB = intPreferencesKey("last_active_tab")
         val SEARCH_SORT_MODE = stringPreferencesKey("search_sort_mode")
@@ -105,14 +104,13 @@ class SettingsStore(private val context: Context) {
     val customCfDomainEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.CUSTOM_CF_DOMAIN_ENABLED] ?: false }
     val customCfDomain: Flow<String> = context.dataStore.data.map { it[Keys.CUSTOM_CF_DOMAIN] ?: "" }
     val autoStartOnBoot: Flow<Boolean> = context.dataStore.data.map { it[Keys.AUTO_START_ON_BOOT] ?: false }
+    val autoStartOnAppLaunch: Flow<Boolean> = context.dataStore.data.map { it[Keys.AUTO_START_ON_APP_LAUNCH] ?: false }
     val secretKey: Flow<String> = context.dataStore.data.map { it[Keys.SECRET_KEY] ?: "" }
     val lastActiveTab: Flow<Int> = context.dataStore.data.map { it[Keys.LAST_ACTIVE_TAB] ?: 0 }
     val searchSortMode: Flow<String> = context.dataStore.data.map { it[Keys.SEARCH_SORT_MODE] ?: "PING" }
 
-    val logShowDebug: Flow<Boolean> = context.dataStore.data.map { it[Keys.LOG_SHOW_DEBUG] ?: false }
     val logShowInfo: Flow<Boolean> = context.dataStore.data.map { it[Keys.LOG_SHOW_INFO] ?: DEFAULT_LOG_SHOW_INFO }
     val logShowError: Flow<Boolean> = context.dataStore.data.map { it[Keys.LOG_SHOW_ERROR] ?: DEFAULT_LOG_SHOW_ERROR }
-    val logShowNull: Flow<Boolean> = context.dataStore.data.map { it[Keys.LOG_SHOW_NULL] ?: false }
     val updateLastCheckAt: Flow<Long> = context.dataStore.data.map { it[Keys.UPDATE_LAST_CHECK_AT] ?: 0L }
     val updateLatestVersion: Flow<String> = context.dataStore.data.map { it[Keys.UPDATE_LATEST_VERSION] ?: "" }
     val updateCheckIntervalHours: Flow<Int> = context.dataStore.data.map {
@@ -142,12 +140,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.THEME_PALETTE] = palette }
     }
 
-    suspend fun saveLogFilters(debug: Boolean, info: Boolean, error: Boolean, isNull: Boolean) {
+    suspend fun saveLogFilters(info: Boolean, error: Boolean) {
         context.dataStore.edit {
-            it[Keys.LOG_SHOW_DEBUG] = debug
             it[Keys.LOG_SHOW_INFO] = info
             it[Keys.LOG_SHOW_ERROR] = error
-            it[Keys.LOG_SHOW_NULL] = isNull
         }
     }
 
@@ -160,6 +156,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun saveAutoStartOnBoot(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_START_ON_BOOT] = enabled }
+    }
+
+    suspend fun saveAutoStartOnAppLaunch(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_START_ON_APP_LAUNCH] = enabled }
     }
 
     suspend fun saveLastActiveTab(tab: Int) {

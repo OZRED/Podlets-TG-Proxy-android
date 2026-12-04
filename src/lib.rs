@@ -7,12 +7,13 @@ pub mod ws;
 pub mod balancer;
 
 use config::*;
+use jni::objects::{JClass, JString};
+use jni::sys::{jboolean, jint, jstring};
+use jni::JNIEnv;
 use once_cell::sync::OnceCell;
 use parking_lot::Mutex;
 use proxy::{parse_cidr_pool, run_proxy, ProxyPools};
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
-use std::os::raw::{c_char, c_int};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
@@ -45,27 +46,21 @@ fn runtime() -> &'static Runtime {
     })
 }
 
-fn cstr_to_string(p: *const c_char) -> String {
-    if p.is_null() {
+fn jstring_to_string(env: &mut JNIEnv, s: JString) -> String {
+    if s.is_null() {
         return String::new();
     }
-    unsafe { CStr::from_ptr(p).to_string_lossy().into_owned() }
+    env.get_string(&s).map(String::from).unwrap_or_default()
 }
 
-// ---------------------------------------------------------------------------
-// Exports
-// ---------------------------------------------------------------------------
+fn str_to_jstring(env: &mut JNIEnv, s: &str) -> jstring {
+    match env.new_string(s) {
+        Ok(js) => js.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
 
-/// # Safety
-/// Указатели должны быть валидными C-строками (или null).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn StartProxy(
-    c_host: *const c_char,
-    port: c_int,
-    c_dc_ips: *const c_char,
-    c_secret: *const c_char,
-    verbose: c_int,
-) -> c_int {
+fn start_proxy_impl(host: String, port: u16, dc_ips_str: String, secret_str: String, is_verbose: bool) -> i32 {
     let cell = state_cell();
     let mut guard = cell.lock();
 
@@ -73,19 +68,11 @@ pub unsafe extern "C" fn StartProxy(
         return -1;
     }
 
-    let host = cstr_to_string(c_host);
-    let go_port = port as u16;
-    let dc_ips_str = cstr_to_string(c_dc_ips);
-    let secret_str = cstr_to_string(c_secret);
-    let is_verbose = verbose != 0;
-
     init_logging(is_verbose);
     cfproxy::clear_cfproxy_429_cooldowns();
 
-    if secret_str.len() == 32 {
-        if hex::decode(&secret_str).is_ok() {
-            *PROXY_SECRET.write() = secret_str.clone();
-        }
+    if secret_str.len() == 32 && hex::decode(&secret_str).is_ok() {
+        *PROXY_SECRET.write() = secret_str;
     }
 
     cfproxy::init_cfproxy_domains();
@@ -96,22 +83,20 @@ pub unsafe extern "C" fn StartProxy(
     let cancel_tasks = CancellationToken::new();
     let pools = Arc::new(ProxyPools::new(cancel_tasks.clone()));
 
-    // Канал готовности: ждём успешного bind перед возвратом
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
 
     let pools_task = pools.clone();
-    let host_task = host.clone();
-    let map_task = dc_opt_map.clone();
+    let host_task = host;
+    let map_task = dc_opt_map;
     let cancel_root = cancel_tasks.clone();
 
     let handle = rt.spawn(async move {
-        // Предварительный bind для сигнала готовности
-        let addr = format!("{}:{}", host_task, go_port);
+        let addr = format!("{}:{}", host_task, port);
         match tokio::net::TcpListener::bind(&addr).await {
             Ok(listener) => {
                 let _ = tx.send(Ok(()));
                 if let Err(e) =
-                    run_proxy(pools_task, host_task, go_port, map_task, cancel_root, listener).await
+                    run_proxy(pools_task, host_task, port, map_task, cancel_root, listener).await
                 {
                     lerror!("listen on {}: {}", addr, e);
                 }
@@ -122,14 +107,9 @@ pub unsafe extern "C" fn StartProxy(
         }
     });
 
-    // Ждём результат bind
     match rx.recv() {
         Ok(Ok(())) => {}
-        Ok(Err(_)) => {
-            handle.abort();
-            return -3;
-        }
-        Err(_) => {
+        Ok(Err(_)) | Err(_) => {
             handle.abort();
             return -3;
         }
@@ -144,8 +124,7 @@ pub unsafe extern "C" fn StartProxy(
     0
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn StopProxy() -> c_int {
+fn stop_proxy_impl() -> i32 {
     let cell = state_cell();
     let mut guard = cell.lock();
 
@@ -154,7 +133,6 @@ pub extern "C" fn StopProxy() -> c_int {
         None => return -1,
     };
 
-    // graceful shutdown — НЕ дропаем рантайм
     linfo!("StopProxy: cancelling all tasks");
     state.cancel_tasks.cancel();
 
@@ -181,53 +159,44 @@ pub extern "C" fn StopProxy() -> c_int {
     0
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn SetPoolSize(size: c_int) {
-    // Оригинал: pool_size = max(0, N); 0 отключает преконнект пула.
-    let mut n = size;
-    if n < 0 {
-        n = 0;
+fn notify_network_changed_impl() {
+    let pools_opt = {
+        let guard = state_cell().lock();
+        guard.as_ref().map(|s| s.pools.clone())
+    };
+    WS_BLACKLIST.write().clear();
+    DC_FAIL_UNTIL.write().clear();
+    IP_FAIL_UNTIL.write().clear();
+    cfproxy::clear_cfproxy_429_cooldowns();
+    proxy::set_ws_pool_fronting_first(true);
+
+    if let Some(pools) = pools_opt {
+        linfo!("NetworkChanged: resetting connection pools");
+        runtime().spawn(async move {
+            pools.close_all().await;
+            pools.reset().await;
+        });
     }
-    if n > 16 {
-        n = 16;
-    }
+}
+
+fn set_pool_size_impl(size: i32) {
+    let n = size.clamp(0, 16);
     POOL_SIZE.store(n, Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn SetBufferSizeKb(kb: c_int) {
-    // proxy --buf-kb: размер SO_RCVBUF/SO_SNDBUF, минимум 4KB.
-    let mut n = kb;
-    if n < 4 {
-        n = 4;
-    }
-    if n > 4096 {
-        n = 4096;
-    }
+fn set_buffer_size_kb_impl(kb: i32) {
+    let n = kb.clamp(4, 4096);
     BUFFER_SIZE.store(n * 1024, Ordering::Relaxed);
     RECV_BUF.store(n * 1024, Ordering::Relaxed);
     SEND_BUF.store(n * 1024, Ordering::Relaxed);
 }
 
-/// # Safety
-/// `c_cache_dir` — валидная C-строка или null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn SetCfProxyCacheDir(c_cache_dir: *const c_char) {
-    let dir = cstr_to_string(c_cache_dir);
+fn set_cf_proxy_cache_dir_impl(dir: String) {
     CFPROXY.write().cache_dir = dir.trim().to_string();
 }
 
-/// # Safety
-/// `c_user_domain` — валидная C-строка или null (можно списком через , ; пробел).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn SetCfProxyConfig(
-    enabled: c_int,
-    _priority: c_int,
-    c_user_domain: *const c_char,
-) {
-    CFPROXY_ENABLED.store(enabled != 0, Ordering::Relaxed);
-    let user_domain = cstr_to_string(c_user_domain);
-    // Поддержка нескольких доменов как --cfproxy-domain (repeatable).
+fn set_cf_proxy_config_impl(enabled: bool, user_domain: String) {
+    CFPROXY_ENABLED.store(enabled, Ordering::Relaxed);
     let list = coerce_domain_list_str(&user_domain);
     let mut cfg = CFPROXY.write();
     cfg.user_domain = user_domain.trim().to_string();
@@ -240,81 +209,168 @@ pub unsafe extern "C" fn SetCfProxyConfig(
     }
 }
 
-/// # Safety
-/// `c_domains` — валидная C-строка или null (--cfproxy-worker-domain, repeatable).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn SetCfWorkerDomains(c_domains: *const c_char) {
-    let raw = cstr_to_string(c_domains);
+fn set_cf_worker_domains_impl(raw: String) {
     *CF_WORKER_DOMAINS.write() = coerce_domain_list_str(&raw);
 }
 
-/// # Safety
-/// `c_domain` — валидная C-строка или null (--fake-tls-domain, ee-secret).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn SetFakeTlsDomain(c_domain: *const c_char) {
-    let d = cstr_to_string(c_domain);
+fn set_fake_tls_domain_impl(d: String) {
     *FAKE_TLS_DOMAIN.write() = d.trim().to_string();
 }
 
+fn secret_with_prefix_string() -> String {
+    let sec = PROXY_SECRET.read().clone();
+    let ftls = FAKE_TLS_DOMAIN.read().clone();
+    if ftls.is_empty() {
+        format!("dd{}", sec)
+    } else {
+        format!(
+            "ee{}{}",
+            sec,
+            ftls.as_bytes()
+                .iter()
+                .map(|b| format!("{:02x}", b))
+                .collect::<String>()
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// JNI Exports (com.podlets.tgproxy.NativeProxy)
+// ---------------------------------------------------------------------------
+
 #[unsafe(no_mangle)]
-pub extern "C" fn SetDisableSecure(v: c_int) {
-    // --no-secure: порт 80 для CF proxy/worker.
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_startProxy(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    dc_ips: JString,
+    secret: JString,
+    verbose: jint,
+) -> jint {
+    let host_s = jstring_to_string(&mut env, host);
+    let dc_s = jstring_to_string(&mut env, dc_ips);
+    let secret_s = jstring_to_string(&mut env, secret);
+    start_proxy_impl(host_s, port as u16, dc_s, secret_s, verbose != 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_stopProxy(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jint {
+    stop_proxy_impl()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_notifyNetworkChanged(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    notify_network_changed_impl();
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setPoolSize(
+    _env: JNIEnv,
+    _class: JClass,
+    size: jint,
+) {
+    set_pool_size_impl(size);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setBufferSizeKb(
+    _env: JNIEnv,
+    _class: JClass,
+    kb: jint,
+) {
+    set_buffer_size_kb_impl(kb);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setCfProxyCacheDir(
+    mut env: JNIEnv,
+    _class: JClass,
+    cache_dir: JString,
+) {
+    let dir = jstring_to_string(&mut env, cache_dir);
+    set_cf_proxy_cache_dir_impl(dir);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setCfProxyConfig(
+    mut env: JNIEnv,
+    _class: JClass,
+    enabled: jboolean,
+    _priority: jboolean,
+    user_domain: JString,
+) {
+    let domain = jstring_to_string(&mut env, user_domain);
+    set_cf_proxy_config_impl(enabled != 0, domain);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setCfWorkerDomains(
+    mut env: JNIEnv,
+    _class: JClass,
+    domains: JString,
+) {
+    let raw = jstring_to_string(&mut env, domains);
+    set_cf_worker_domains_impl(raw);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setFakeTlsDomain(
+    mut env: JNIEnv,
+    _class: JClass,
+    domain: JString,
+) {
+    let d = jstring_to_string(&mut env, domain);
+    set_fake_tls_domain_impl(d);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setDisableSecure(
+    _env: JNIEnv,
+    _class: JClass,
+    v: jboolean,
+) {
     DISABLE_SECURE.store(v != 0, Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn SetForceTestDc(v: c_int) {
-    // --force-test-dc: весь трафик на тестовые DC.
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setForceTestDc(
+    _env: JNIEnv,
+    _class: JClass,
+    v: jboolean,
+) {
     FORCE_TEST_DC.store(v != 0, Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn SetProxyProtocol(v: c_int) {
-    // --proxy-protocol: принимать PROXY protocol v1.
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setProxyProtocol(
+    _env: JNIEnv,
+    _class: JClass,
+    v: jboolean,
+) {
     PROXY_PROTOCOL.store(v != 0, Ordering::Relaxed);
 }
 
-/// # Safety
-/// `c_secret` — валидная C-строка или null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn SetSecret(c_secret: *const c_char) {
-    let s = cstr_to_string(c_secret);
-    if s.len() != 32 {
-        return;
-    }
-    if hex::decode(&s).is_err() {
-        return;
-    }
-    *PROXY_SECRET.write() = s;
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_getSecretWithPrefix(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let full = secret_with_prefix_string();
+    str_to_jstring(&mut env, &full)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn GetStats() -> *mut c_char {
+pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_getStats(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
     let s = STATS.summary();
-    CString::new(s).unwrap_or_default().into_raw()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn GetSecretWithPrefix() -> *mut c_char {
-    // ee-secret при включённом FakeTLS: ee{secret}{domain_hex} — как в оригинале.
-    let sec = PROXY_SECRET.read().clone();
-    let ftls = FAKE_TLS_DOMAIN.read().clone();
-    let full = if ftls.is_empty() {
-        format!("dd{}", sec)
-    } else {
-        format!("ee{}{}", sec, ftls.as_bytes().iter().map(|b| format!("{:02x}", b)).collect::<String>())
-    };
-    CString::new(full).unwrap_or_default().into_raw()
-}
-
-/// # Safety
-/// `p` должен быть указателем, ранее возвращённым из этой библиотеки.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn FreeString(p: *mut c_char) {
-    if p.is_null() {
-        return;
-    }
-    unsafe {
-        let _ = CString::from_raw(p);
-    }
+    str_to_jstring(&mut env, &s)
 }

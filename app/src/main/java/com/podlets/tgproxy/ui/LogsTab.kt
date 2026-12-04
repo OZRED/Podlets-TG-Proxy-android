@@ -44,11 +44,11 @@ fun LogsTab(settingsStore: SettingsStore) {
 
     val savedInfo by settingsStore.logShowInfo.collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_LOG_SHOW_INFO)
     val savedError by settingsStore.logShowError.collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_LOG_SHOW_ERROR)
-    val savedNull by settingsStore.logShowNull.collectAsStateWithLifecycle(initialValue = false)
+    val isLogsDisabled = !savedInfo && !savedError
 
     val nullLogsDisabled = stringResource(com.podlets.tgproxy.R.string.null_logs_disabled)
-    val filteredLogs = remember(currentLogs, savedInfo, savedError, savedNull, nullLogsDisabled) {
-        if (savedNull) {
+    val filteredLogs = remember(currentLogs, savedInfo, savedError, isLogsDisabled, nullLogsDisabled) {
+        if (isLogsDisabled) {
             listOf(LogEntry(
                 key = "null_msg",
                 message = nullLogsDisabled,
@@ -114,14 +114,11 @@ fun LogsTab(settingsStore: SettingsStore) {
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            LogFilterChip("INFO", savedInfo && !savedNull, true, modifier = Modifier.weight(1f)) {
-                scope.launch { settingsStore.saveLogFilters(false, !savedInfo, savedError, false) }
+            LogFilterChip("INFO", savedInfo, true, modifier = Modifier.weight(1f)) {
+                scope.launch { settingsStore.saveLogFilters(!savedInfo, savedError) }
             }
-            LogFilterChip("ERROR", savedError && !savedNull, true, modifier = Modifier.weight(1f)) {
-                scope.launch { settingsStore.saveLogFilters(false, savedInfo, !savedError, false) }
-            }
-            LogFilterChip("NULL", savedNull, true, modifier = Modifier.weight(1f)) {
-                scope.launch { settingsStore.saveLogFilters(false, false, false, !savedNull) }
+            LogFilterChip("ERROR", savedError, true, modifier = Modifier.weight(1f)) {
+                scope.launch { settingsStore.saveLogFilters(savedInfo, !savedError) }
             }
         }
         val isDark = isSystemInDarkTheme()

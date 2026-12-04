@@ -24,13 +24,21 @@ local.properties
 release.keystore
 gradle/gradle-daemon-jvm.properties
 
-# Внутренние инструкции AI ассистента
+# Внутренние инструкции AI ассистента и локальный граф-анализ
 AGENTS.md
 .gemini/
+graphify-out/
+GRAPH_REPORT.md
 
 # Rust
 target/
 **/*.rs.bk
+
+# Локальный скрипт очистки и временные файлы
+clean_temp.bat
+*.log
+*.tmp
+desktop.ini
 
 # IDE / OS
 .idea/

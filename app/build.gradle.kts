@@ -12,8 +12,8 @@ android {
     defaultConfig {
         applicationId = "com.podlets.tgproxy"
         targetSdk = 35
-        versionCode = 102
-        versionName = "1.0.2"
+        versionCode = 103
+        versionName = "1.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -121,15 +121,10 @@ android {
     // composeOptions removed — AGP 9.x handles Compose compiler internally
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-    }
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDirs("src/main/jniLibs")
         }
     }
 }
@@ -152,8 +147,10 @@ dependencies {
     // OkHttp for fetching proxy lists
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // JNA for easy C-shared library calls
-    implementation("net.java.dev.jna:jna:5.14.0@aar")
     debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
     implementation("androidx.compose.material:material-icons-core")
+
+    // Unit tests
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

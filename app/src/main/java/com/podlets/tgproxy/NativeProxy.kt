@@ -1,91 +1,36 @@
 ﻿package com.podlets.tgproxy
 
-import com.sun.jna.Library
-import com.sun.jna.Native
-import com.sun.jna.Pointer
-
-interface ProxyLibrary : Library {
-    companion object {
-        val INSTANCE = Native.load("tgwsproxy", ProxyLibrary::class.java) as ProxyLibrary
-    }
-
-    fun StartProxy(host: String, port: Int, dcIps: String, secret: String, verbose: Int): Int
-    fun StopProxy(): Int
-    fun SetPoolSize(size: Int)
-    fun SetBufferSizeKb(kb: Int)
-    fun SetCfProxyCacheDir(cacheDir: String)
-    fun SetCfProxyConfig(enabled: Int, priority: Int, userDomain: String)
-    fun SetCfWorkerDomains(domains: String)
-    fun SetFakeTlsDomain(domain: String)
-    fun SetDisableSecure(v: Int)
-    fun SetForceTestDc(v: Int)
-    fun SetProxyProtocol(v: Int)
-    fun GetSecretWithPrefix(): Pointer?
-    fun GetStats(): Pointer?
-    fun FreeString(p: Pointer)
-}
-
 object NativeProxy {
-    fun startProxy(host: String, port: Int, dcIps: String, secret: String, verbose: Int): Int {
-        return ProxyLibrary.INSTANCE.StartProxy(host, port, dcIps, secret, verbose)
+    init {
+        System.loadLibrary("tgwsproxy")
     }
 
-    fun stopProxy(): Int {
-        return ProxyLibrary.INSTANCE.StopProxy()
-    }
+    external fun startProxy(host: String, port: Int, dcIps: String, secret: String, verbose: Int): Int
 
-    fun setPoolSize(size: Int) {
-        ProxyLibrary.INSTANCE.SetPoolSize(size)
-    }
+    external fun stopProxy(): Int
 
-    fun setBufferSizeKb(kb: Int) {
-        ProxyLibrary.INSTANCE.SetBufferSizeKb(kb)
-    }
+    external fun notifyNetworkChanged()
 
-    fun setCfProxyCacheDir(cacheDir: String) {
-        ProxyLibrary.INSTANCE.SetCfProxyCacheDir(cacheDir)
-    }
+    external fun setPoolSize(size: Int)
 
-    fun setCfProxyConfig(enabled: Boolean, priority: Boolean, userDomain: String) {
-        ProxyLibrary.INSTANCE.SetCfProxyConfig(
-            if (enabled) 1 else 0,
-            if (priority) 1 else 0,
-            userDomain
-        )
-    }
+    external fun setBufferSizeKb(kb: Int)
 
-    fun setCfWorkerDomains(domains: String) {
-        ProxyLibrary.INSTANCE.SetCfWorkerDomains(domains)
-    }
+    external fun setCfProxyCacheDir(cacheDir: String)
 
-    fun setFakeTlsDomain(domain: String) {
-        ProxyLibrary.INSTANCE.SetFakeTlsDomain(domain)
-    }
+    external fun setCfProxyConfig(enabled: Boolean, priority: Boolean, userDomain: String)
 
-    fun setDisableSecure(v: Boolean) {
-        ProxyLibrary.INSTANCE.SetDisableSecure(if (v) 1 else 0)
-    }
+    external fun setCfWorkerDomains(domains: String)
 
-    fun setForceTestDc(v: Boolean) {
-        ProxyLibrary.INSTANCE.SetForceTestDc(if (v) 1 else 0)
-    }
+    external fun setFakeTlsDomain(domain: String)
 
-    fun setProxyProtocol(v: Boolean) {
-        ProxyLibrary.INSTANCE.SetProxyProtocol(if (v) 1 else 0)
-    }
+    external fun setDisableSecure(v: Boolean)
+
+    external fun setForceTestDc(v: Boolean)
+
+    external fun setProxyProtocol(v: Boolean)
 
     /** Returns the full secret with correct prefix (dd or ee+domain_hex) */
-    fun getSecretWithPrefix(): String? {
-        val ptr = ProxyLibrary.INSTANCE.GetSecretWithPrefix() ?: return null
-        val res = ptr.getString(0)
-        ProxyLibrary.INSTANCE.FreeString(ptr)
-        return res
-    }
+    external fun getSecretWithPrefix(): String?
 
-    fun getStats(): String? {
-        val ptr = ProxyLibrary.INSTANCE.GetStats() ?: return null
-        val res = ptr.getString(0)
-        ProxyLibrary.INSTANCE.FreeString(ptr)
-        return res
-    }
+    external fun getStats(): String?
 }

@@ -30,7 +30,7 @@ echo Using SDK: %SDK_PATH%
 set "NDK_ROOT=%SDK_PATH%\ndk"
 if not exist "%NDK_ROOT%" (
     echo Error: no NDK in "%NDK_ROOT%".
-    echo   Install it: Android Studio > SDK Manager > SDK Tools > NDK
+    echo   Install it: Android Studio ^> SDK Manager ^> SDK Tools ^> NDK
     exit /b 1
 )
 set "NDK_VER="
@@ -78,7 +78,7 @@ set "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=%NDK_BIN%\armv7a-linux-androide
 set "CC_armv7_linux_androideabi=%NDK_BIN%\armv7a-linux-androideabi21-clang.cmd"
 set "AR_armv7_linux_androideabi=%NDK_BIN%\llvm-ar.exe"
 
-set "RUSTFLAGS=--remap-path-prefix=%USERPROFILE%\.cargo=CARGO_HOME"
+set "RUSTFLAGS=--remap-path-prefix=%USERPROFILE%\.cargo=CARGO_HOME -C link-arg=-Wl,-z,max-page-size=16384"
 
 if not exist "%ROOT_DIR%app\src\main\jniLibs\arm64-v8a"   mkdir "%ROOT_DIR%app\src\main\jniLibs\arm64-v8a"
 if not exist "%ROOT_DIR%app\src\main\jniLibs\armeabi-v7a" mkdir "%ROOT_DIR%app\src\main\jniLibs\armeabi-v7a"

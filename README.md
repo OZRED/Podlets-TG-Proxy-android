@@ -8,8 +8,8 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android_8.0+-3DDC84?logo=android&logoColor=white" alt="Android">
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_Material_3-4285F4?logo=jetpackcompose&logoColor=white" alt="Compose">
-  <img src="https://img.shields.io/badge/Core-Rust_JNA-DEA584?logo=rust&logoColor=white" alt="Rust Core">
-  <img src="https://img.shields.io/badge/Status-Stable_v1.0.1-success" alt="Version">
+  <img src="https://img.shields.io/badge/Core-Rust_JNI-DEA584?logo=rust&logoColor=white" alt="Rust Core">
+  <img src="https://img.shields.io/badge/Status-Stable_v1.0.3-success" alt="Version">
 </p>
 
 ---
@@ -44,8 +44,11 @@
   * *Автономный кэш*: Найденные серверы сохраняются на устройстве (`cached_proxies.json`) и доступны сразу при перезапуске.
 * **Глубокая интеграция с Android**:
   * **Foreground Service**: Надежная фоновая работа службы прокси с быстрыми действиями в шторке («Подключить прокси», «Перезапустить», «Отключить»).
+  * **Устойчивость при смене сети**: Автоматический сброс подвисших пулов подключений при переключении Wi-Fi ↔ мобильный интернет (`NetworkCallback`).
+  * **Адаптивный WakeLock**: Удержание процессора только при наличии активных соединений и автоматическое освобождение в простое для экономии батареи.
   * **Плитка в шторке (Quick Settings)**: Включение и отключение прокси прямо из шторки быстрых настроек Android.
   * **Автозапуск**: Автоматический запуск локального прокси при перезагрузке смартфона.
+  * **Android 15+ (16 KB page size)**: Нативные библиотеки `.so` выровнены под 16 KB и запускаются напрямую без распаковки.
 * **Журнал событий реального времени**:
   * Встроенный терминал логов процессов (открывается по кнопке «Логи» в шапке в виде шторки) с фильтрацией (Инфо / Ошибки / Предупреждения), очисткой и копированием отчёта.
 * **Интерфейс нового поколения Material You**:
@@ -78,6 +81,11 @@
 ---
 
 ### Сборка проекта
+
+#### Требования
+* **JDK 17** или новее (переменная `JAVA_HOME`).
+* **Android SDK** с Platform 35 и Build Tools.
+* *(Опционально, для пересборки Rust-ядра)* **Rust** (`cargo`) и **Android NDK** (`build_so.bat`). Готовые `.so` уже включены в `app/src/main/jniLibs/`.
 
 ```bash
 # Клонирование репозитория
@@ -133,8 +141,11 @@ It uniquely combines two complementary proxy technologies into a unified, intuit
   * *Persistent Cache*: Discovered proxies are cached on-device (`cached_proxies.json`) so they remain available instantly across app restarts.
 * **Deep Android System Integration**:
   * **Foreground Service**: Keeps the local proxy active reliably in the background with rich status notification actions (Connect proxy in Telegram, Restart, Disconnect).
+  * **Network Switch Recovery**: Automatically resets stale native connection pools on Wi-Fi ↔ LTE switches (`NetworkCallback`).
+  * **Adaptive WakeLock**: Holds `PARTIAL_WAKE_LOCK` only during active traffic/connections and releases it after idle periods to save battery.
   * **Quick Settings Tile**: Toggle proxy on/off directly from the Android quick settings notification shade.
   * **Boot Autostart**: Optional launch upon device reboot (`RECEIVE_BOOT_COMPLETED`).
+  * **Android 15+ (16 KB page size)**: Native `.so` libraries are 16 KB aligned and loaded directly without extraction.
 * **Real-time Diagnostics & Logs**:
   * Integrated in-app terminal (hosted as an on-demand modal bottom sheet in Local Proxy) capturing real-time logcat events across both Rust daemon and Kotlin network scanners with level filters and export.
 * **Material You (Material 3) UI**:

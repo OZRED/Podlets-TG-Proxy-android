@@ -1635,6 +1635,54 @@ pub async fn handle_client(
     .await;
 }
 
+/// Логирует ошибки handshake с диагностикой (префикс секрета и сырые байты) и троттлингом,
+/// чтобы фоновые переподключения с устаревшим ключом не заспамливали журнал.
+fn log_bad_handshake(label: &str, handshake: &[u8; 64], secret_bytes: &[u8]) {
+    use std::sync::atomic::{AtomicI64, AtomicU64};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static BAD_HS_COUNT: AtomicU64 = AtomicU64::new(0);
+    static BAD_HS_SUPPRESSED: AtomicU64 = AtomicU64::new(0);
+    static BAD_HS_LAST_LOG_MS: AtomicI64 = AtomicI64::new(0);
+
+    let count = BAD_HS_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let last_ms = BAD_HS_LAST_LOG_MS.load(Ordering::Relaxed);
+
+    if count > 3 && now_ms - last_ms < 10_000 {
+        BAD_HS_SUPPRESSED.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+
+    BAD_HS_LAST_LOG_MS.store(now_ms, Ordering::Relaxed);
+    let suppressed = BAD_HS_SUPPRESSED.swap(0, Ordering::Relaxed);
+    let srv_prefix: String = secret_bytes
+        .iter()
+        .take(2)
+        .map(|b| format!("{:02x}", b))
+        .collect();
+    let raw_prefix: String = handshake
+        .iter()
+        .take(4)
+        .map(|b| format!("{:02x}", b))
+        .collect();
+
+    if suppressed > 0 {
+        lwarn!(
+            "[{}] bad handshake (wrong secret or proto, srv={}.., raw={}, suppressed={})",
+            label, srv_prefix, raw_prefix, suppressed
+        );
+    } else {
+        lwarn!(
+            "[{}] bad handshake (wrong secret or proto, srv={}.., raw={})",
+            label, srv_prefix, raw_prefix
+        );
+    }
+}
+
 /// Ядро обслуживания соединения: 64-байтный handshake → маршрут → bridge.
 /// Generic над транспортом (TcpStream-halves или FakeTLS-duplex-halves).
 async fn serve_core<R, W>(
@@ -1683,7 +1731,7 @@ async fn serve_core<R, W>(
     let proto = LittleEndian::read_u32(proto_tag);
     if !valid_proto(proto) {
         STATS.connections_bad.fetch_add(1, Ordering::Relaxed);
-        lwarn!("[{}] bad handshake (wrong secret or proto)", label);
+        log_bad_handshake(&label, &handshake, &secret_bytes);
         return;
     }
 
@@ -2234,4 +2282,25 @@ pub fn parse_cidr_pool(cidrs_str: &str) -> HashMap<i32, String> {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_cidr_pool_parses_comma_separated_entries() {
+        let map = parse_cidr_pool("2:149.154.167.220, 4:149.154.167.221, 5:91.108.56.130");
+        assert_eq!(map.get(&2).map(String::as_str), Some("149.154.167.220"));
+        assert_eq!(map.get(&4).map(String::as_str), Some("149.154.167.221"));
+        assert_eq!(map.get(&5).map(String::as_str), Some("91.108.56.130"));
+    }
+
+    #[test]
+    fn is_http_transport_detects_methods() {
+        assert!(is_http_transport(b"GET / HTTP/1.1"));
+        assert!(is_http_transport(b"POST /api HTTP/1.1"));
+        assert!(!is_http_transport(b"SSH-2.0"));
+        assert!(!is_http_transport(b"AB"));
+    }
 }

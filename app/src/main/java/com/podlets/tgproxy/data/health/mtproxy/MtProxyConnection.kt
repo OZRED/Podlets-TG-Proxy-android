@@ -23,7 +23,11 @@ internal object MtProxyConnection {
             val input = socket.getInputStream()
             val output = socket.getOutputStream()
             val tlsWrapped = secret.isFakeTls && runFakeTls(input, output, secret, timeoutMs)
-            return runObfuscated(socket, input, output, secret, wrappedInTls = tlsWrapped, timeoutMs)
+            val session = runObfuscated(socket, input, output, secret, wrappedInTls = tlsWrapped, timeoutMs)
+            if (session == null) {
+                runCatching { socket.close() }
+            }
+            return session
         } catch (_: Exception) {
             runCatching { socket.close() }
             return null

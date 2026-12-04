@@ -8,8 +8,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import kotlinx.coroutines.flow.first
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.*
@@ -93,7 +95,7 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences("lang_prefs", Context.MODE_PRIVATE)
         val lang = prefs.getString("app_language", "ru") ?: "ru"
-        val locale = Locale(lang)
+        val locale = Locale.forLanguageTag(lang)
         Locale.setDefault(locale)
         val config = android.content.res.Configuration(newBase.resources.configuration)
         config.setLocale(locale)
@@ -123,7 +125,7 @@ class MainActivity : ComponentActivity() {
             requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        enableEdgeToEdge()
 
         setContent {
             val context = LocalContext.current
@@ -138,6 +140,12 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(settingsStore) {
                 settingsStore.migrateLegacyDefaults()
+                if (settingsStore.autoStartOnAppLaunch.first() && !ProxyService.isRunning.value) {
+                    ProxyController.startFromSavedSettings(
+                        context = context,
+                        showInvalidPortToast = false
+                    )
+                }
             }
 
             TgWsProxyTheme(themeMode = themeMode, dynamicColor = isDynamicColor, themePalette = themePalette) {

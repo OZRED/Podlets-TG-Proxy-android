@@ -96,12 +96,17 @@ fun ConnectionTab(settingsStore: SettingsStore) {
     }
 
     val port = savedPort.toIntOrNull() ?: 1443
-    val secretForUrl = remember(savedSecretKey) {
+    val fullSecretForUrl = remember(savedSecretKey, isRunning, isVerifiedRunning) {
+        val nativeSecret = if (isRunning) runCatching { com.podlets.tgproxy.NativeProxy.getSecretWithPrefix() }.getOrNull() else null
         val raw = savedSecretKey.trim()
-        if (raw.isNotEmpty() && raw != "LOADING") raw else "00000000000000000000000000000000"
+        when {
+            !nativeSecret.isNullOrBlank() && !nativeSecret.endsWith("00000000000000000000000000000000") -> nativeSecret
+            raw.isNotEmpty() && raw != "LOADING" -> "dd$raw"
+            else -> null
+        }
     }
     val bindIp = savedBindIp.trim().takeIf { it.isNotEmpty() } ?: "127.0.0.1"
-    val proxyUrl = "https://t.me/proxy?server=$bindIp&port=$port&secret=dd$secretForUrl"
+    val proxyUrl = fullSecretForUrl?.let { "https://t.me/proxy?server=$bindIp&port=$port&secret=$it" } ?: ""
     
     var applyMode by rememberSaveable { mutableStateOf("packages") }
 
@@ -252,7 +257,16 @@ fun ConnectionTab(settingsStore: SettingsStore) {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Button(
-                            onClick = { openTelegramProxy(context, proxyUrl) },
+                            onClick = {
+                                if (proxyUrl.isNotEmpty()) {
+                                    openTelegramProxy(context, proxyUrl)
+                                } else {
+                                    scope.launch {
+                                        val key = ProxyController.ensureSecretKey(settingsStore)
+                                        openTelegramProxy(context, "https://t.me/proxy?server=$bindIp&port=$port&secret=dd$key")
+                                    }
+                                }
+                            },
                             enabled = isRunning,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -281,9 +295,11 @@ fun ConnectionTab(settingsStore: SettingsStore) {
 
                         Surface(
                             onClick = {
-                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                cb.setPrimaryClip(android.content.ClipData.newPlainText("Proxy", proxyUrl))
-                                Toast.makeText(context, context.getString(R.string.copied), Toast.LENGTH_SHORT).show()
+                                if (proxyUrl.isNotEmpty()) {
+                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    cb.setPrimaryClip(android.content.ClipData.newPlainText("Proxy", proxyUrl))
+                                    Toast.makeText(context, context.getString(R.string.copied), Toast.LENGTH_SHORT).show()
+                                }
                             },
                             shape = RoundedCornerShape(24.dp),
                             color = MaterialTheme.colorScheme.surface,

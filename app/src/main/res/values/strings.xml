@@ -42,6 +42,7 @@
     <string name="proxy_sources">Proxy sources</string>
     <string name="proxy_sources_desc">URLs or TGStat channels to fetch MTProto proxies from</string>
     <string name="add_source">Add source</string>
+    <string name="add_action">Add</string>
     <string name="status_connecting">Connecting</string>
     <string name="status_connected">Connected</string>
     <string name="status_disconnected">Disconnected</string>
@@ -63,7 +64,9 @@
     <string name="configure_dc_addresses">Configure DC addresses</string>
     <string name="ws_pool">WS pool</string>
     <string name="secret_key">Secret key</string>
-    <string name="autostart">Autostart on boot</string>
+    <string name="autostart_title">Autostart</string>
+    <string name="autostart_on_app_launch">On app launch</string>
+    <string name="autostart">On device reboot</string>
     <string name="dc_addresses">Data center addresses</string>
     <string name="media_dcs">Media data centers</string>
     <string name="experimental_mode">Experimental mode</string>
@@ -71,7 +74,7 @@
     <string name="telegram_not_found">Telegram not found!</string>
     <string name="event_log">Event log</string>
     <string name="clear">Clear</string>
-    <string name="null_logs_disabled">NULL - logs disabled</string>
+    <string name="null_logs_disabled">Logs disabled (select INFO or ERROR)</string>
     <string name="info">Info</string>
     <string name="items_count">%1$d items</string>
     <string name="build_report">Build report</string>
@@ -89,7 +92,11 @@
     <string name="help_ws_pool_text">The number of pre-warmed WebSocket connections. A larger pool can reduce delay during the first connection and media loading, but increases background connections. For most cases 2-4 is enough; increase it only if you can see a real benefit on your network.</string>
     <string name="help_secret_key_text">A special 16-byte MTProto encryption key. Change it only if someone else got access to your old connection link.</string>
     <string name="help_experimental_text">Opens manual setup for all regular and media data centers: DC1, DC3, DC5, DC203, and their media variants. It is useful for diagnostics, tests, and non-standard routes. If you do not explicitly need manual routing, keep this mode off.</string>
-    <string name="help_autostart_text">Attempts to start the proxy automatically after device reboot. This is convenient if you use the local proxy all the time. On some firmware it may not start immediately: the system may finish it only after Android fully boots or after the first unlock.</string>
+    <string name="help_autostart_text">Supports two modes: "On app launch" (automatically starts the local proxy when opening the app without switching to Telegram) and "On device reboot" (starts after Android boots). On some OEM firmware (MIUI, HyperOS, ColorOS), you may need to allow background autostart and disable battery optimization in system settings for reboot autostart to work.</string>
+    <string name="help_search_proxy_title">Public proxy scanner (MTProto)</string>
+    <string name="help_search_proxy_text">The Search tab collects proxies from public feeds (customizable in Settings) and checks them in 2 phases: fast TCP ping and real MTProto handshake. You can also validate your own proxy lists, bulk export them, or open the Top 5 in Telegram.</string>
+    <string name="help_qs_tile_title">Quick Settings tile</string>
+    <string name="help_qs_tile_text">You can add the Podlets TG Proxy tile to Android Quick Settings to toggle the local proxy in one tap without opening the app (enabling it also opens the proxy prompt in Telegram).</string>
     <string name="help_slow_connect_title">If connecting takes a long time</string>
     <string name="help_slow_connect_text">If Telegram keeps connecting for a long time after the proxy starts, it usually means the current route failed, not that the app crashed. In this case, quickly restart the proxy and compare behavior with Cloudflare enabled and disabled.</string>
     <string name="understood">Got it</string>
