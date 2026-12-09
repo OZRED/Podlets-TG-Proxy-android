@@ -315,6 +315,7 @@ fun SearchProxyTab(
                                 entry = entry,
                                 isCustomCheck = state.isCustomCheck,
                                 isRechecking = entry.key in state.recheckingKeys,
+                                checkStage = state.checkStages[entry.displayLabel]?.text,
                                 onOpen = { TelegramLauncher.openProxy(context, it) },
                                 onCopy = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -368,6 +369,22 @@ fun SearchProxyTab(
                     )
 
                     Spacer(Modifier.width(10.dp))
+
+                    if (state.isStrictCheck) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = PingColor.StarGold.copy(alpha = 0.15f),
+                            border = BorderStroke(1.dp, PingColor.StarGold.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = stringResource(R.string.strict_badge),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = PingColor.StarGold
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                    }
 
                     if (state.isSearching) {
                         Button(
@@ -744,6 +761,7 @@ private fun ProxyCard(
     entry: ProxyEntry,
     isCustomCheck: Boolean,
     isRechecking: Boolean,
+    checkStage: String?,
     onOpen: (ProxyEntry) -> Unit,
     onCopy: () -> Unit,
     onRecheck: (ProxyEntry) -> Unit
@@ -845,7 +863,17 @@ private fun ProxyCard(
                         }
                     }
 
-                    if (!isRechecking) {
+                    if (isRechecking) {
+                        checkStage?.let { stage ->
+                            Text(
+                                text = stage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
                         Text(
                             text = stringResource(R.string.connect_hint),
                             style = MaterialTheme.typography.labelSmall,

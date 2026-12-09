@@ -145,7 +145,7 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // OkHttp for fetching proxy lists
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0") // latest stable 4.x line
 
     debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
     implementation("androidx.compose.material:material-icons-core")

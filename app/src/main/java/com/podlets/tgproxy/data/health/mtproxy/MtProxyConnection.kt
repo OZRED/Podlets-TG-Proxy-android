@@ -88,7 +88,7 @@ internal object MtProxyConnection {
         while (accumulated.size() < 64 * 1024 && System.currentTimeMillis() < deadline) {
             val read = input.read(chunk)
             if (read < 0) {
-                ProxyCheckLog.failure(label, "FakeTLS: соединение закрыто сервером до ответа")
+                ProxyCheckLog.failure(label, "FakeTLS: сервер закрыл соединение — секрет или домен отклонены")
                 return false
             }
             if (read == 0) continue
@@ -143,8 +143,7 @@ internal object MtProxyConnection {
         secret: MtProxySecret,
         wrappedInTls: Boolean,
         timeoutMs: Int,
-        label: String,
-        tlsPrefix: ByteArray = ByteArray(0)
+        label: String
     ): MtProxySession? {
         val built = MtProxyObfuscated.buildClientInit(secret) ?: run {
             ProxyCheckLog.failure(label, "obfuscated2: не удалось построить client init")
@@ -173,8 +172,13 @@ internal object MtProxyConnection {
             // starts relaying DC data in 0x17 records right away.
             null
         } else {
-            readExact(input, 64, timeoutMs) ?: run {
-                ProxyCheckLog.failure(label, "obfuscated2: сервер не ответил на client init (таймаут)")
+            try {
+                readExact(input, 64, timeoutMs) ?: run {
+                    ProxyCheckLog.failure(label, "obfuscated2: сервер не ответил на client init (таймаут)")
+                    return null
+                }
+            } catch (_: EofException) {
+                ProxyCheckLog.failure(label, "obfuscated2: сервер отклонил init (соединение закрыто — секрет не принят)")
                 return null
             }
         }
@@ -212,11 +216,14 @@ internal object MtProxyConnection {
         while (off < length) {
             if (System.currentTimeMillis() > deadline) return null
             val read = input.read(buf, off, length - off)
-            if (read < 0) return null
+            if (read < 0) throw EofException()
             off += read
         }
         return buf
     }
+
+    /** Socket closed by the peer while waiting for bytes. */
+    private class EofException : Exception()
 }
 
 /** Telethon/tgnet MTProxy obfuscated 64-byte init. */

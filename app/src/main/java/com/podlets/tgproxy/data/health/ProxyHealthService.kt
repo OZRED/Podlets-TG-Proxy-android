@@ -34,6 +34,17 @@ class ProxyHealthService(
     private val refineConcurrency: Int = 2,
     private val strictMode: Boolean = false
 ) {
+    companion object {
+        /**
+         * In-flight checks keyed by `host:port:secret` — a manual 🔄 recheck, phase-2
+         * refinement and background refresh never run two full checks of the same proxy
+         * in parallel; the later caller awaits the running check's result.
+         */
+        private val inFlight =
+            java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<ProxyCheckResult>>()
+    }
+
+    private fun flightKey(proxy: ProxyEntry) = "${proxy.server}:${proxy.port}:${proxy.secret}"
     /** Parallel TCP availability; available proxies appear ASAP with provisional ping. */
     suspend fun scanAvailability(
         proxies: List<ProxyEntry>,
@@ -53,34 +64,66 @@ class ProxyHealthService(
         checkOne(it)
     }
 
-    suspend fun checkOne(proxy: ProxyEntry): ProxyCheckResult = withContext(Dispatchers.IO) {
-        coroutineContext.ensureActive()
-        val label = ProxyCheckLog.label(proxy.server, proxy.port)
-        val mtPing = MtProxyVerifier.measurePing(
-            host = proxy.server,
-            port = proxy.port,
-            secretHex = proxy.secret,
-            timeoutMs = mtProxyTimeoutMs,
-            strict = strictMode
-        )
-        val tcpPing = measureTcpPing(proxy.server, proxy.port, proxy.secret)
-        if (mtPing == null && (tcpPing == null || strictMode)) {
-            if (!strictMode) ProxyCheckLog.failure(label, "отбракован: MT-проверка и TCP недоступны")
-            return@withContext ProxyCheckResult(proxy, isAvailable = false, pingMs = null)
+    suspend fun checkOne(proxy: ProxyEntry): ProxyCheckResult = joinOrRunCheck(proxy) {
+        withContext(Dispatchers.IO) {
+            coroutineContext.ensureActive()
+            val label = ProxyCheckLog.label(proxy.server, proxy.port)
+            val mtPing = MtProxyVerifier.measurePing(
+                host = proxy.server,
+                port = proxy.port,
+                secretHex = proxy.secret,
+                timeoutMs = mtProxyTimeoutMs,
+                strict = strictMode
+            )
+            val tcpPing = measureTcpPing(proxy.server, proxy.port, proxy.secret)
+            if (mtPing == null && (tcpPing == null || strictMode)) {
+                if (!strictMode) ProxyCheckLog.failure(label, "отбракован: MT-проверка и TCP недоступны")
+                return@withContext ProxyCheckResult(proxy, isAvailable = false, pingMs = null)
+            }
+            ProxyCheckLog.verdict(
+                label,
+                ok = true,
+                detail = "принят: mt=${mtPing ?: "-"}ms tcp=${tcpPing ?: "-"}ms${if (strictMode) " (strict: DC подтверждён)" else ""}"
+            )
+            ProxyCheckResult(
+                entry = proxy,
+                isAvailable = true,
+                pingMs = tcpPing ?: mtPing
+            )
         }
-        ProxyCheckLog.progress(
-            label,
-            "принят: mt=${mtPing ?: "-"}ms tcp=${tcpPing ?: "-"}ms${if (strictMode) " (strict: DC подтверждён)" else ""}"
-        )
-        ProxyCheckResult(
-            entry = proxy,
-            isAvailable = true,
-            pingMs = tcpPing ?: mtPing
-        )
     }
 
     /** Lightweight TCP-only check for background refresh. */
-    suspend fun checkLight(proxy: ProxyEntry): ProxyCheckResult = checkAvailable(proxy)
+    suspend fun checkLight(proxy: ProxyEntry): ProxyCheckResult = joinOrRunCheck(proxy) { checkAvailable(proxy) }
+
+    /**
+     * If a check of this proxy is already running anywhere in the app, await its
+     * result instead of duplicating the network work; otherwise run [check].
+     */
+    private suspend fun joinOrRunCheck(
+        proxy: ProxyEntry,
+        check: suspend () -> ProxyCheckResult
+    ): ProxyCheckResult {
+        val key = flightKey(proxy)
+        val existing = inFlight[key]
+        if (existing != null) return existing.await()
+        val deferred = kotlinx.coroutines.CompletableDeferred<ProxyCheckResult>()
+        val race = inFlight.putIfAbsent(key, deferred)
+        if (race != null) return race.await()
+        try {
+            val result = check()
+            deferred.complete(result)
+            return result
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            deferred.cancel(e)
+            throw e
+        } catch (e: Exception) {
+            deferred.completeExceptionally(e)
+            throw e
+        } finally {
+            inFlight.remove(key, deferred)
+        }
+    }
 
     private suspend fun checkAvailable(proxy: ProxyEntry): ProxyCheckResult = withContext(Dispatchers.IO) {
         coroutineContext.ensureActive()
@@ -123,10 +166,17 @@ class ProxyHealthService(
     private fun measureTcpPing(host: String, port: Int, secret: String): Int? {
         if (MtProxySecret.parse(secret) == null) return null
         if (host.isBlank() || port !in 1..65535) return null
+        // Resolve DNS once up front: Socket.connect(InetSocketAddress(host, ...)) would
+        // resolve internally on every attempt, tripping on slow resolvers.
+        val address = try {
+            InetSocketAddress(java.net.InetAddress.getByName(host), port)
+        } catch (_: Exception) {
+            return null
+        }
         val start = System.currentTimeMillis()
         return try {
             Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, port), tcpTimeoutMs)
+                socket.connect(address, tcpTimeoutMs)
                 if (socket.isConnected) {
                     maxOf(1, (System.currentTimeMillis() - start).toInt())
                 } else {

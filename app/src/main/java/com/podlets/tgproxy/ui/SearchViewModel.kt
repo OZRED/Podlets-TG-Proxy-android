@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.podlets.tgproxy.R
 import com.podlets.tgproxy.SettingsStore
 import com.podlets.tgproxy.data.ProxyCacheStore
+import com.podlets.tgproxy.data.health.ProxyCheckLog
 import com.podlets.tgproxy.data.feed.ProxyFeedService
 import com.podlets.tgproxy.data.feed.ProxyLinkParser
 import com.podlets.tgproxy.data.health.ProxyHealthService
@@ -44,7 +45,11 @@ data class SearchUiState(
     val feedError: String? = null,
     val sourcesEmpty: Boolean = false,
     val isCustomCheck: Boolean = false,
-    val sortMode: SortMode = SortMode.Ping
+    val sortMode: SortMode = SortMode.Ping,
+    /** Live check stages keyed by proxy display label (host:port) — transient, for in-list status. */
+    val checkStages: Map<String, ProxyCheckLog.Stage> = emptyMap(),
+    /** Strict req_pq/resPQ verification active for the current scan/check. */
+    val isStrictCheck: Boolean = false
 )
 
 class SearchViewModel(application: Application) : AndroidViewModel(application) {
@@ -52,8 +57,18 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private val feedService = ProxyFeedService()
     private val sortedList = SortedProxyList()
 
+    init {
+        // Mirror the health-check stage flow into UI state (in-list check status lines).
+        viewModelScope.launch {
+            ProxyCheckLog.stageFlow.collect { stages ->
+                _uiState.update { it.copy(checkStages = stages) }
+            }
+        }
+    }
+
     private var searchJob: Job? = null
     private var backgroundRecheckJob: Job? = null
+    private var saveCacheJob: Job? = null
     private var appInForeground = true
     private var collectFound = 0
     private var finalDiscovered = 0
@@ -150,6 +165,9 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         refiningPings = false
         val sortMode = _uiState.value.sortMode
         sortedList.setSortMode(sortMode)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isStrictCheck = settingsStore.strictProxyCheck.first()) }
+        }
 
         val connectingText = getApplication<Application>().getString(R.string.connecting)
         _uiState.update {
@@ -409,6 +427,9 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 sortMode = sortMode
             )
         }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isStrictCheck = settingsStore.strictProxyCheck.first()) }
+        }
 
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -636,10 +657,29 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    override fun onCleared() {
+        super.onCleared()
+        // viewModelScope is gone — flush any pending debounced cache write immediately.
+        val pending = saveCacheJob
+        if (pending?.isActive == true) {
+            pending.cancel()
+            kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
+                ProxyCacheStore.save(getApplication(), sortedList.snapshot(), _uiState.value.isCustomCheck)
+            }
+        }
+    }
+
     private fun saveProxyCache() {
-        val snapshot = sortedList.snapshot()
-        val isCustom = _uiState.value.isCustomCheck
-        viewModelScope.launch(Dispatchers.IO) {
+        // Debounced: mass checks call this per-verdict; coalesce into one disk write.
+        saveCacheJob?.cancel()
+        saveCacheJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                delay(800)
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                return@launch
+            }
+            val snapshot = sortedList.snapshot()
+            val isCustom = _uiState.value.isCustomCheck
             ProxyCacheStore.save(getApplication(), snapshot, isCustom)
         }
     }

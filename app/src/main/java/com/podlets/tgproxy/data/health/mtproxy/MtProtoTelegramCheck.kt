@@ -19,23 +19,33 @@ internal object MtProtoTelegramCheck {
     }
 
     /**
-     * MTProxy handshake succeeded; try req_pq/resPQ, but accept proxy if only auth works
-     * (req_pq often fails on shared timeout — auth is what Telegram needs first).
-     *
-     * In strict mode the proxy is accepted only after a confirmed req_pq/resPQ exchange
-     * (a full round-trip with a live Telegram DC echoing the client nonce). One full
-     * retry is attempted to tolerate slow/overloaded middle proxies.
+     * MTProxy handshake succeeded; try req_pq/resPQ through this session.
+     * [timeoutMs] is the budget for THIS attempt; callers (strict mode) split the
+     * remaining time across attempts and may re-open the session between them.
      */
     fun verifyWithSession(session: MtProxySession, timeoutMs: Int, strict: Boolean = false, label: String? = null): Boolean {
-        val remaining = timeoutMs.coerceAtLeast(2000)
-        if (tryResPq(session, remaining, label)) return true
+        val budget = splitBudget(timeoutMs, if (strict) 2 else 1)
+        if (tryResPq(session, budget[0], label)) return true
         if (strict) {
-            if (label != null) ProxyCheckLog.progress(label, "STRICT: подтверждение DC не получено, повторная попытка (2/2)")
-            if (tryResPq(session, remaining, label)) return true
+            if (label != null) ProxyCheckLog.progress(label, "STRICT: подтверждение DC не получено, повторная попытка (${budget[1]}ms, 2/2)")
+            if (tryResPq(session, budget[1], label)) return true
             if (label != null) ProxyCheckLog.failure(label, "STRICT: отсев — req_pq/resPQ не подтверждён после 2 попыток")
             return false
         }
         return true // MTProxy obfuscated init already validated secret
+    }
+
+    /**
+     * Splits [totalMs] across [attempts] attempts: the first gets half of the
+     * budget (so a second attempt always has real time left), the rest share what
+     * remains. Each attempt is never given less than the minimum viable budget.
+     */
+    fun splitBudget(totalMs: Int, attempts: Int, minBudgetMs: Int = 2000): List<Int> {
+        val n = attempts.coerceIn(1, 8)
+        if (n == 1) return listOf(totalMs.coerceAtLeast(minBudgetMs))
+        val first = maxOf(minBudgetMs, totalMs / 2)
+        val rest = maxOf(minBudgetMs, totalMs - first)
+        return listOf(first, rest)
     }
 
     private fun tryResPq(session: MtProxySession, timeoutMs: Int, label: String?): Boolean {

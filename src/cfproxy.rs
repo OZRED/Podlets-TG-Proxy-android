@@ -54,14 +54,21 @@ pub fn normalize_cf_domain(s: &str) -> String {
 }
 
 pub fn default_cfproxy_domains() -> Vec<String> {
-    let mut domains = Vec::with_capacity(CFPROXY_ENC.len());
-    for enc in CFPROXY_ENC {
-        let d = normalize_cf_domain(enc);
-        if !d.is_empty() {
-            domains.push(d);
-        }
-    }
-    domains
+    // Decoded once and cached: this list is needed on every refresh cycle,
+    // re-decoding per call only burns CPU on the hot path.
+    static CACHE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let mut domains = Vec::with_capacity(CFPROXY_ENC.len());
+            for enc in CFPROXY_ENC {
+                let d = normalize_cf_domain(enc);
+                if !d.is_empty() {
+                    domains.push(d);
+                }
+            }
+            domains
+        })
+        .clone()
 }
 
 pub fn merge_cfproxy_domains(lists: &[Vec<String>]) -> Vec<String> {

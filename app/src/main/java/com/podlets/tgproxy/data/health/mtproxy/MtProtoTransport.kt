@@ -6,6 +6,10 @@ import java.nio.ByteOrder
 
 /**
  * MTProto intermediate protocol over an authenticated MTProxy tunnel (tgnet Connection::sendMessageData).
+ *
+ * Incoming bytes (TLS 0x17 record payloads or raw stream) are decrypted into a
+ * shared queue; intermediate/padded-intermediate frames are parsed from that
+ * queue — several frames per record or a frame split across records are fine.
  */
 internal class MtProtoTransport(
     private val session: MtProxySession,
@@ -14,27 +18,39 @@ internal class MtProtoTransport(
     private val encryptStream = session.sendCipher
     private val decryptStream = session.recvCipher
     private val tlsRecordHeader = byteArrayOf(0x17, 0x03, 0x03)
+    private val messageIds = MtProtoMessageId()
+    private val frames = IntermediateFrameParser()
 
     fun sendPlainMessage(body: ByteArray) {
         val inner = ByteArray(20 + body.size)
         ByteBuffer.wrap(inner).order(ByteOrder.LITTLE_ENDIAN).apply {
             putLong(0L)
-            putLong(MtProtoMessageId.next())
+            putLong(messageIds.next())
             putInt(body.size)
             put(body)
         }
         sendPacket(wrapIntermediate(inner))
     }
 
+    /**
+     * Next complete MTProto unencrypted message (TL payload), or null when the
+     * connection closed / timed out before one arrived.
+     */
     fun receivePlainMessage(): ByteArray? {
-        val inner = receivePacket() ?: return null
-        if (inner.size < 20) return null
-        val bb = ByteBuffer.wrap(inner).order(ByteOrder.LITTLE_ENDIAN)
-        bb.long
-        bb.long
-        val len = bb.int
-        if (len <= 0 || inner.size < 20 + len) return null
-        return inner.copyOfRange(20, 20 + len)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            val frame = frames.next()
+            if (frame != null) {
+                if (frame.size < 20) continue // transport error/ack frame — skip
+                val bb = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN)
+                bb.long // auth_key_id = 0
+                bb.long // msg_id
+                val len = bb.int
+                if (len <= 0 || frame.size < 20 + len) continue
+                return frame.copyOfRange(20, 20 + len)
+            }
+            if (!pumpMore(session.input, deadline)) return null
+        }
     }
 
     private fun wrapIntermediate(inner: ByteArray): ByteArray {
@@ -47,14 +63,6 @@ internal class MtProtoTransport(
         return encryptStream.process(lenBytes) +
             encryptStream.process(inner) +
             encryptStream.process(MtCrypto.randomBytes(padLen))
-    }
-
-    private fun unwrapIntermediate(packet: ByteArray): ByteArray? {
-        if (packet.size < 4) return null
-        val lenBytes = decryptStream.process(packet.copyOfRange(0, 4))
-        val bodyLen = ByteBuffer.wrap(lenBytes).order(ByteOrder.LITTLE_ENDIAN).int
-        if (bodyLen <= 0 || packet.size < 4 + bodyLen) return null
-        return decryptStream.process(packet.copyOfRange(4, 4 + bodyLen))
     }
 
     private fun sendPacket(payload: ByteArray) {
@@ -71,36 +79,37 @@ internal class MtProtoTransport(
         session.output.flush()
     }
 
-    private fun receivePacket(): ByteArray? {
-        val payload = if (session.tlsWrapped) {
-            readTlsPayload(session.input) ?: return null
-        } else {
-            readRawPayload(session.input) ?: return null
-        }
-        return unwrapIntermediate(payload)
+    /** Reads more socket bytes, decrypts them into the frame queue. False = EOF/timeout. */
+    private fun pumpMore(input: InputStream, deadline: Long): Boolean {
+        val chunk = if (session.tlsWrapped) readTlsRecord(input, deadline) else readRawChunk(input, deadline)
+        chunk ?: return false
+        if (chunk.isNotEmpty()) frames.feed(decryptStream.process(chunk))
+        return true
     }
 
-    private fun readTlsPayload(input: InputStream): ByteArray? {
-        val deadline = System.currentTimeMillis() + timeoutMs
+    /** One TLS 0x17 record payload, or null on EOF/timeout/non-0x17 record. */
+    private fun readTlsRecord(input: InputStream, deadline: Long): ByteArray? {
         while (System.currentTimeMillis() < deadline) {
             val header = readExact(input, 5, deadline) ?: return null
             if (header[0] != 0x17.toByte() || header[1] != 0x03.toByte() || header[2] != 0x03.toByte()) {
-                continue
+                continue // CCS / other non-application records are skipped
             }
             val len = ((header[3].toInt() and 0xFF) shl 8) or (header[4].toInt() and 0xFF)
             if (len <= 0 || len > 64 * 1024) continue
-            val payload = readExact(input, len, deadline) ?: return null
-            if (payload.size >= 4) return payload
+            return readExact(input, len, deadline)
         }
         return null
     }
 
-    private fun readRawPayload(input: InputStream): ByteArray? {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        val header = readExact(input, 4, deadline) ?: return null
-        val len = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).int and 0x7FFFFFFF
-        if (len <= 0 || len > 2 * 1024 * 1024) return null
-        return readExact(input, len, deadline)
+    /** Raw stream chunk for non-TLS tunnels (length prefixes live inside the encrypted stream). */
+    private fun readRawChunk(input: InputStream, deadline: Long): ByteArray? {
+        val buf = ByteArray(4096)
+        while (System.currentTimeMillis() < deadline) {
+            val read = input.read(buf)
+            if (read < 0) return null
+            if (read > 0) return buf.copyOf(read)
+        }
+        return null
     }
 
     private fun readExact(input: InputStream, length: Int, deadline: Long): ByteArray? {

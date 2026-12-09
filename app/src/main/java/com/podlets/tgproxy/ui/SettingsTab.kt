@@ -559,7 +559,11 @@ fun SettingsTab(settingsStore: SettingsStore) {
                             Text(
                                 text = sourceUrl,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (sourceUrl.startsWith("http://")) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -623,23 +627,40 @@ fun SettingsTab(settingsStore: SettingsStore) {
 
     if (showAddSourceDialog) {
         var newSourceText by remember { mutableStateOf("") }
+        // Only http/https URLs are valid feed sources; http is flagged as insecure.
+        val trimmedNew = newSourceText.trim()
+        val newUrlValid = trimmedNew.isEmpty() ||
+            (trimmedNew.startsWith("http://") || trimmedNew.startsWith("https://"))
+        val newUrlInsecure = trimmedNew.startsWith("http://")
         AlertDialog(
             onDismissRequest = { showAddSourceDialog = false },
             title = { Text(stringResource(com.podlets.tgproxy.R.string.add_source)) },
             text = {
-                OutlinedTextField(
-                    value = newSourceText,
-                    onValueChange = { newSourceText = it },
-                    placeholder = { Text("https://tgstat.com/channel/@Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newSourceText,
+                        onValueChange = { newSourceText = it },
+                        placeholder = { Text("https://tgstat.com/channel/@Name") },
+                        singleLine = true,
+                        isError = !newUrlValid,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (newUrlInsecure) {
+                        Text(
+                            text = stringResource(com.podlets.tgproxy.R.string.insecure_source_warning),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         val trimmed = newSourceText.trim()
-                        if (trimmed.isNotEmpty()) {
+                        if (trimmed.isNotEmpty() &&
+                            (trimmed.startsWith("http://") || trimmed.startsWith("https://"))
+                        ) {
                             val updated = savedSources.toMutableList()
                             if (!updated.contains(trimmed)) {
                                 updated.add(trimmed)
