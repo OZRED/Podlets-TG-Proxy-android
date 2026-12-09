@@ -41,6 +41,8 @@
     <string name="sort_rating">By rating</string>
     <string name="proxy_sources">Proxy sources</string>
     <string name="proxy_sources_desc">URLs or TGStat channels to fetch MTProto proxies from</string>
+    <string name="strict_proxy_check">Strict proxy check</string>
+    <string name="strict_proxy_check_desc">Confirm proxies via req_pq/resPQ with a Telegram DC. Unverified proxies are removed. Slower; overloaded proxies may be falsely rejected</string>
     <string name="add_source">Add source</string>
     <string name="add_action">Add</string>
     <string name="status_connecting">Connecting</string>

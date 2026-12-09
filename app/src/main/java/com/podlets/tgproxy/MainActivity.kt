@@ -793,6 +793,19 @@ object LogManager {
                 isError = false
                 priority = 3 // Log.DEBUG
             }
+            raw.contains("PodletsTGProxy") -> {
+                // App-level lines: proxy-check diagnostics ("[Проверка] ...") and recheck results.
+                // The priority letter from logcat's "-v tag" format decides INFO/WARN/ERROR.
+                val msg = raw.substringAfter("PodletsTGProxy:").trim()
+                priority = when (raw.firstOrNull()) {
+                    'W' -> 5 // Log.WARN — check failures
+                    'E' -> 6 // Log.ERROR
+                    'D' -> 3 // Log.DEBUG
+                    else -> 4 // Log.INFO
+                }
+                isError = priority >= 6
+                message = msg
+            }
             raw.contains("TgWsProxy") -> {
                 // Info doesn't have a prefix, so we strip basically everything up to the actual message
                 var msg = raw.substringAfter("TgWsProxy:").trim()

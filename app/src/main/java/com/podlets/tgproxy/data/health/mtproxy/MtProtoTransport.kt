@@ -38,9 +38,15 @@ internal class MtProtoTransport(
     }
 
     private fun wrapIntermediate(inner: ByteArray): ByteArray {
+        // Padded intermediate (tgnet ProtocolTypeDD/TLS): length prefix counts payload +
+        // 0-15 random padding bytes appended after the (self-delimiting) MTProto message.
+        val padLen = MtCrypto.randomBytes(4).let { (it[0].toInt() and 0x0F) }
+        val total = inner.size + padLen
         val lenBytes = ByteArray(4)
-        ByteBuffer.wrap(lenBytes).order(ByteOrder.LITTLE_ENDIAN).putInt(inner.size)
-        return encryptStream.process(lenBytes) + encryptStream.process(inner)
+        ByteBuffer.wrap(lenBytes).order(ByteOrder.LITTLE_ENDIAN).putInt(total)
+        return encryptStream.process(lenBytes) +
+            encryptStream.process(inner) +
+            encryptStream.process(MtCrypto.randomBytes(padLen))
     }
 
     private fun unwrapIntermediate(packet: ByteArray): ByteArray? {

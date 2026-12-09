@@ -1,5 +1,6 @@
 ﻿package com.podlets.tgproxy.data.health.mtproxy
 
+import com.podlets.tgproxy.data.health.ProxyCheckLog
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -15,35 +16,69 @@ internal object MtProxyConnection {
     private val TLS_RECORD = byteArrayOf(0x17, 0x03, 0x03)
 
     fun openSession(host: String, port: Int, secretHex: String, timeoutMs: Int): MtProxySession? {
-        val secret = MtProxySecret.parse(secretHex) ?: return null
+        val label = ProxyCheckLog.label(host, port)
+        val secret = MtProxySecret.parse(secretHex) ?: run {
+            ProxyCheckLog.failure(label, "невалидный секрет")
+            return null
+        }
         val socket = Socket()
+        val start = System.currentTimeMillis()
         try {
             socket.connect(InetSocketAddress(host, port), timeoutMs)
             socket.soTimeout = timeoutMs
             val input = socket.getInputStream()
             val output = socket.getOutputStream()
-            val tlsWrapped = secret.isFakeTls && runFakeTls(input, output, secret, timeoutMs)
-            val session = runObfuscated(socket, input, output, secret, wrappedInTls = tlsWrapped, timeoutMs)
+            val tlsWrapped: Boolean
+            if (secret.isFakeTls) {
+                val fakeTls = runFakeTls(input, output, secret, timeoutMs, label)
+                if (!fakeTls) {
+                    // Server is mid-TLS dialog — plain obfuscated init on this socket is impossible.
+                    runCatching { socket.close() }
+                    return null
+                }
+                tlsWrapped = true
+            } else {
+                tlsWrapped = false
+            }
+            val session = runObfuscated(
+                socket, input, output, secret,
+                wrappedInTls = tlsWrapped, timeoutMs = timeoutMs, label = label
+            )
             if (session == null) {
                 runCatching { socket.close() }
+            } else {
+                ProxyCheckLog.progress(label, "handshake OK (${System.currentTimeMillis() - start}ms${if (tlsWrapped) ", FakeTLS" else ""})")
             }
             return session
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            ProxyCheckLog.failure(label, "TCP не подключился: ${e.javaClass.simpleName}")
             runCatching { socket.close() }
             return null
         }
     }
 
+    /**
+     * Performs the FakeTLS ServerHello validation. On success returns true.
+     */
     private fun runFakeTls(
         input: InputStream,
         output: OutputStream,
         secret: MtProxySecret,
-        timeoutMs: Int
+        timeoutMs: Int,
+        label: String
     ): Boolean {
-        val domain = secret.fakeTlsDomain ?: return false
+        val domain = secret.fakeTlsDomain ?: run {
+            ProxyCheckLog.failure(label, "FakeTLS: домен не извлечён из секрета")
+            return false
+        }
         val unixTime = (System.currentTimeMillis() / 1000).toInt()
-        val built = TelegramTlsHello.buildWithHmac(secret.raw, domain, unixTime) ?: return false
+        val built = TelegramTlsHello.buildWithHmac(secret.raw, domain, unixTime) ?: run {
+            ProxyCheckLog.failure(label, "FakeTLS: не удалось построить ClientHello")
+            return false
+        }
         val (hello, clientHmacWorkspace) = built
+        // Second accepted client digest variant: the digest as actually embedded (time-xored).
+        val embeddedDigest = hello.copyOfRange(11, 43)
         output.write(hello)
         output.flush()
 
@@ -52,14 +87,20 @@ internal object MtProxyConnection {
         val chunk = ByteArray(4096)
         while (accumulated.size() < 64 * 1024 && System.currentTimeMillis() < deadline) {
             val read = input.read(chunk)
-            if (read < 0) return false
+            if (read < 0) {
+                ProxyCheckLog.failure(label, "FakeTLS: соединение закрыто сервером до ответа")
+                return false
+            }
             if (read == 0) continue
             accumulated.write(chunk, 0, read)
             val data = accumulated.toByteArray()
             if (data.size < 16) continue
             if (data[0] != 0x16.toByte() || data[1] != 0x03.toByte() || data[2] != 0x03.toByte()) continue
             val len1 = ((data[3].toInt() and 0xFF) shl 8) or (data[4].toInt() and 0xFF)
-            if (len1 > 64 * 1024 - 5) return false
+            if (len1 > 64 * 1024 - 5) {
+                ProxyCheckLog.failure(label, "FakeTLS: некорректный размер ответа сервера")
+                return false
+            }
             if (data.size < len1 + 5) continue
             val hello2 = byteArrayOf(0x14, 0x03, 0x03, 0x00, 0x01, 0x01, 0x17, 0x03, 0x03)
             if (data.size < len1 + 5 + hello2.size) continue
@@ -69,19 +110,29 @@ internal object MtProxyConnection {
             val total = len1 + 5 + 11 + len2
             if (data.size < total) continue
 
-            val serverDigest = data.copyOfRange(11, 43)
-            val msg = ByteArray(32 + data.size)
-            System.arraycopy(clientHmacWorkspace, 0, msg, 0, 32)
-            val cleared = data.copyOf()
-            cleared.fill(0, 11, 43)
-            System.arraycopy(cleared, 0, msg, 32, cleared.size)
-            val expected = MtCrypto.hmacSha256(secret.raw, msg)
-            if (!expected.contentEquals(serverDigest)) return false
+            // Per tgnet (ConnectionSocket.cpp): the HMAC transcript is the ENTIRE server
+            // response read up to this point — ServerHello record + CCS + first 0x17 record
+            // (total bytes) — with the digest at 11..43 zeroed. The first 32 bytes of the
+            // HMAC input are the client digest as embedded (post time-xor, tgnet semantics).
+            val response = data.copyOfRange(0, total)
+            val serverDigest = response.copyOfRange(11, 43)
+            response.fill(0, 11, 43)
+            val digestMatch = listOf(embeddedDigest, clientHmacWorkspace).any { clientDigest ->
+                val msg = ByteArray(32 + response.size)
+                System.arraycopy(clientDigest, 0, msg, 0, 32)
+                System.arraycopy(response, 0, msg, 32, response.size)
+                MtCrypto.hmacSha256(secret.raw, msg).contentEquals(serverDigest)
+            }
+            if (!digestMatch) {
+                ProxyCheckLog.failure(label, "FakeTLS: HMAC не совпал — секрет отклонён сервером")
+                return false
+            }
 
             output.write(TLS_CLIENT_ACK)
             output.flush()
             return true
         }
+        ProxyCheckLog.failure(label, "FakeTLS: сервер не ответил на ClientHello (таймаут)")
         return false
     }
 
@@ -91,9 +142,14 @@ internal object MtProxyConnection {
         output: OutputStream,
         secret: MtProxySecret,
         wrappedInTls: Boolean,
-        timeoutMs: Int
+        timeoutMs: Int,
+        label: String,
+        tlsPrefix: ByteArray = ByteArray(0)
     ): MtProxySession? {
-        val built = MtProxyObfuscated.buildClientInit(secret) ?: return null
+        val built = MtProxyObfuscated.buildClientInit(secret) ?: run {
+            ProxyCheckLog.failure(label, "obfuscated2: не удалось построить client init")
+            return null
+        }
         val clientInit = built.wirePacket
 
         val sendCipher = AesCtrState(built.encryptKey, built.encryptIv)
@@ -112,17 +168,30 @@ internal object MtProxyConnection {
         output.flush()
 
         val serverInit = if (wrappedInTls) {
-            readObfuscatedViaTls(input, timeoutMs)
+            // FakeTLS servers (mtg v2 / official MTProxy) do NOT echo an obfuscated init:
+            // both CTR directions are derived from the client's frame alone, and the server
+            // starts relaying DC data in 0x17 records right away.
+            null
         } else {
-            readExact(input, 64, timeoutMs)
-        } ?: return null
+            readExact(input, 64, timeoutMs) ?: run {
+                ProxyCheckLog.failure(label, "obfuscated2: сервер не ответил на client init (таймаут)")
+                return null
+            }
+        }
 
         val recvCipher = AesCtrState(built.decryptKey, built.decryptIv)
-        recvCipher.advance(64)
-
-        val serverPlain = serverInit.copyOf()
-        MtProxyObfuscated.decryptServerTail(serverPlain, built.decryptKey, built.decryptIv)
-        if (!MtProxyObfuscated.isValidInit(serverPlain)) return null
+        if (serverInit != null) {
+            // Classic mode: the server's 64-byte init echo consumed stream positions 0..63.
+            // FakeTLS mode: tgnet decrypts incoming data from stream position 0 (decryptNum=0)
+            // because the server's proxy→client cipher starts fresh without an init echo.
+            recvCipher.advance(64)
+            val serverPlain = serverInit.copyOf()
+            MtProxyObfuscated.decryptServerTail(serverPlain, built.decryptKey, built.decryptIv)
+            if (!MtProxyObfuscated.isValidInit(serverPlain)) {
+                ProxyCheckLog.failure(label, "obfuscated2: init отклонён — секрет не принят сервером")
+                return null
+            }
+        }
 
         return MtProxySession(
             socket = socket,
@@ -133,21 +202,6 @@ internal object MtProxyConnection {
             recvCipher = recvCipher,
             tlsWrapped = wrappedInTls
         )
-    }
-
-    private fun readObfuscatedViaTls(input: InputStream, timeoutMs: Int): ByteArray? {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            val header = readExact(input, 5, (deadline - System.currentTimeMillis()).toInt()) ?: return null
-            if (header[0] != 0x17.toByte() || header[1] != 0x03.toByte() || header[2] != 0x03.toByte()) {
-                continue
-            }
-            val len = ((header[3].toInt() and 0xFF) shl 8) or (header[4].toInt() and 0xFF)
-            if (len < 64) continue
-            val payload = readExact(input, len, (deadline - System.currentTimeMillis()).toInt()) ?: return null
-            if (payload.size >= 64) return payload.copyOfRange(0, 64)
-        }
-        return null
     }
 
     private fun readExact(input: InputStream, length: Int, timeoutMs: Int): ByteArray? {
@@ -214,14 +268,17 @@ internal object MtProxyObfuscated {
         val decryptKey = MtCrypto.sha256(reversed.copyOfRange(0, 32), secret.raw)
         val decryptIv = reversed.copyOfRange(32, 48)
 
-        val encryptedTail = MtCrypto.aesCtrTransform(encryptKey, encryptIv, packet.copyOfRange(56, 64))
-        System.arraycopy(encryptedTail, 0, packet, 56, 8)
+        // tgnet Connection.cpp (AES_ctr128_encrypt over all 64 bytes, copy back 8) and mtg
+        // (XORKeyStream over the whole frame) both encrypt the 8-byte tail with keystream
+        // positions 56..63 — a fresh CTR over only the tail would use positions 0..7.
+        val fullCtr = MtCrypto.aesCtrTransform(encryptKey, encryptIv, packet)
+        System.arraycopy(fullCtr, 56, packet, 56, 8)
         return ClientInitResult(packet, encryptKey, encryptIv, decryptKey, decryptIv)
     }
 
     fun decryptServerTail(packet: ByteArray, decryptKey: ByteArray, decryptIv: ByteArray) {
-        val plain = MtCrypto.aesCtrTransform(decryptKey, decryptIv, packet.copyOfRange(56, 64))
-        System.arraycopy(plain, 0, packet, 56, 8)
+        val fullCtr = MtCrypto.aesCtrTransform(decryptKey, decryptIv, packet)
+        System.arraycopy(fullCtr, 56, packet, 56, 8)
     }
 
     fun isValidInit(packet: ByteArray): Boolean {

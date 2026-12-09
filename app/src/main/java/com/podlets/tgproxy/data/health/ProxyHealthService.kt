@@ -31,7 +31,8 @@ class ProxyHealthService(
     private val mtProxyTimeoutMs: Int = MtProxyVerifier.DEFAULT_CHECK_TIMEOUT_MS,
     private val tcpTimeoutMs: Int = 3500,
     private val availabilityConcurrency: Int = 12,
-    private val refineConcurrency: Int = 2
+    private val refineConcurrency: Int = 2,
+    private val strictMode: Boolean = false
 ) {
     /** Parallel TCP availability; available proxies appear ASAP with provisional ping. */
     suspend fun scanAvailability(
@@ -54,16 +55,23 @@ class ProxyHealthService(
 
     suspend fun checkOne(proxy: ProxyEntry): ProxyCheckResult = withContext(Dispatchers.IO) {
         coroutineContext.ensureActive()
+        val label = ProxyCheckLog.label(proxy.server, proxy.port)
         val mtPing = MtProxyVerifier.measurePing(
             host = proxy.server,
             port = proxy.port,
             secretHex = proxy.secret,
-            timeoutMs = mtProxyTimeoutMs
+            timeoutMs = mtProxyTimeoutMs,
+            strict = strictMode
         )
         val tcpPing = measureTcpPing(proxy.server, proxy.port, proxy.secret)
-        if (mtPing == null && tcpPing == null) {
+        if (mtPing == null && (tcpPing == null || strictMode)) {
+            if (!strictMode) ProxyCheckLog.failure(label, "отбракован: MT-проверка и TCP недоступны")
             return@withContext ProxyCheckResult(proxy, isAvailable = false, pingMs = null)
         }
+        ProxyCheckLog.progress(
+            label,
+            "принят: mt=${mtPing ?: "-"}ms tcp=${tcpPing ?: "-"}ms${if (strictMode) " (strict: DC подтверждён)" else ""}"
+        )
         ProxyCheckResult(
             entry = proxy,
             isAvailable = true,
@@ -77,7 +85,10 @@ class ProxyHealthService(
     private suspend fun checkAvailable(proxy: ProxyEntry): ProxyCheckResult = withContext(Dispatchers.IO) {
         coroutineContext.ensureActive()
         val tcpPing = measureTcpPing(proxy.server, proxy.port, proxy.secret)
-            ?: return@withContext ProxyCheckResult(proxy, isAvailable = false, pingMs = null)
+        if (tcpPing == null) {
+            ProxyCheckLog.failure(ProxyCheckLog.label(proxy.server, proxy.port), "фаза 1: TCP недоступен")
+            return@withContext ProxyCheckResult(proxy, isAvailable = false, pingMs = null)
+        }
         ProxyCheckResult(proxy, isAvailable = true, pingMs = tcpPing)
     }
 

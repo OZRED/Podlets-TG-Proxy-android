@@ -41,6 +41,8 @@
     <string name="sort_rating">По рейтингу</string>
     <string name="proxy_sources">Источники поиска прокси</string>
     <string name="proxy_sources_desc">Ссылки на каналы TGStat или списки прокси</string>
+    <string name="strict_proxy_check">Строгая проверка прокси</string>
+    <string name="strict_proxy_check_desc">Подтверждать прокси обменом req_pq/resPQ с Telegram DC. Неподтверждённые удаляются. Медленнее; перегруженные прокси могут отсеиваться ошибочно</string>
     <string name="add_source">Добавить источник</string>
     <string name="add_action">Добавить</string>
     <string name="status_connecting">Подключение</string>

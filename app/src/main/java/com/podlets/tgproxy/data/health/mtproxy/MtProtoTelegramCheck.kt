@@ -1,16 +1,18 @@
 ﻿package com.podlets.tgproxy.data.health.mtproxy
 
+import com.podlets.tgproxy.data.health.ProxyCheckLog
+
 /**
  * MTProxy auth + optional MTProto req_pq/resPQ through the tunnel (tgnet checkProxy path).
  */
 internal object MtProtoTelegramCheck {
-    private const val REQ_PQ_MULTI = -1096222479 // 0xbe7e8ef1
+    private const val REQ_PQ_MULTI = 0xbe7e8ef1.toInt() // req_pq_multi#be7e8ef1
     private const val RES_PQ = 0x05162463
 
     fun verify(host: String, port: Int, secretHex: String, timeoutMs: Int): Boolean {
         val session = MtProxyConnection.openSession(host, port, secretHex, timeoutMs) ?: return false
         return try {
-            verifyWithSession(session, timeoutMs)
+            verifyWithSession(session, timeoutMs, label = ProxyCheckLog.label(host, port))
         } finally {
             session.close()
         }
@@ -19,14 +21,24 @@ internal object MtProtoTelegramCheck {
     /**
      * MTProxy handshake succeeded; try req_pq/resPQ, but accept proxy if only auth works
      * (req_pq often fails on shared timeout — auth is what Telegram needs first).
+     *
+     * In strict mode the proxy is accepted only after a confirmed req_pq/resPQ exchange
+     * (a full round-trip with a live Telegram DC echoing the client nonce). One full
+     * retry is attempted to tolerate slow/overloaded middle proxies.
      */
-    fun verifyWithSession(session: MtProxySession, timeoutMs: Int): Boolean {
+    fun verifyWithSession(session: MtProxySession, timeoutMs: Int, strict: Boolean = false, label: String? = null): Boolean {
         val remaining = timeoutMs.coerceAtLeast(2000)
-        if (tryResPq(session, remaining)) return true
+        if (tryResPq(session, remaining, label)) return true
+        if (strict) {
+            if (label != null) ProxyCheckLog.progress(label, "STRICT: подтверждение DC не получено, повторная попытка (2/2)")
+            if (tryResPq(session, remaining, label)) return true
+            if (label != null) ProxyCheckLog.failure(label, "STRICT: отсев — req_pq/resPQ не подтверждён после 2 попыток")
+            return false
+        }
         return true // MTProxy obfuscated init already validated secret
     }
 
-    private fun tryResPq(session: MtProxySession, timeoutMs: Int): Boolean {
+    private fun tryResPq(session: MtProxySession, timeoutMs: Int, label: String?): Boolean {
         return try {
             val transport = MtProtoTransport(session, timeoutMs)
             val nonce = TlBuffer.randomInt128()
@@ -35,12 +47,24 @@ internal object MtProtoTelegramCheck {
                 writeInt128(nonce)
             }.bytes()
             transport.sendPlainMessage(reqPq)
-            val resBody = receiveWithRetry(transport, 5) ?: return false
+            if (label != null) ProxyCheckLog.progress(label, "req_pq отправлен, жду resPQ")
+            val resBody = receiveWithRetry(transport, 5) ?: run {
+                if (label != null) ProxyCheckLog.failure(label, "DC не ответил на req_pq (таймаут после 5 попыток чтения)")
+                return false
+            }
             val reader = TlReader(resBody)
-            if (reader.readInt() != RES_PQ) return false
-            if (!reader.readInt128().contentEquals(nonce)) return false
+            if (reader.readInt() != RES_PQ) {
+                if (label != null) ProxyCheckLog.failure(label, "неожиданный ответ DC (не resPQ)")
+                return false
+            }
+            if (!reader.readInt128().contentEquals(nonce)) {
+                if (label != null) ProxyCheckLog.failure(label, "nonce mismatch — ответ DC не соответствует запросу")
+                return false
+            }
+            if (label != null) ProxyCheckLog.progress(label, "req_pq/resPQ подтверждён — живой Telegram DC за прокси")
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (label != null) ProxyCheckLog.failure(label, "req_pq/resPQ ошибка: ${e.javaClass.simpleName}")
             false
         }
     }

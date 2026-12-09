@@ -98,6 +98,7 @@ fun SettingsTab(settingsStore: SettingsStore) {
     val autoStartOnAppLaunch by settingsStore.autoStartOnAppLaunch.collectAsStateWithLifecycle(initialValue = false)
     val savedSecretKey by settingsStore.secretKey.collectAsStateWithLifecycle(initialValue = "LOADING")
     val savedSources by settingsStore.proxyFeedSources.collectAsStateWithLifecycle(initialValue = emptyList())
+    val strictProxyCheck by settingsStore.strictProxyCheck.collectAsStateWithLifecycle(initialValue = false)
     var showAddSourceDialog by remember { mutableStateOf(false) }
 
     if (!isReady) {
@@ -506,6 +507,32 @@ fun SettingsTab(settingsStore: SettingsStore) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            stringResource(com.podlets.tgproxy.R.string.strict_proxy_check),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = strictProxyCheck,
+                            onCheckedChange = { enabled ->
+                                scope.launch { settingsStore.saveStrictProxyCheck(enabled) }
+                            }
+                        )
+                    }
+                    Text(
+                        stringResource(com.podlets.tgproxy.R.string.strict_proxy_check_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 savedSources.forEachIndexed { index, sourceUrl ->
                     Surface(

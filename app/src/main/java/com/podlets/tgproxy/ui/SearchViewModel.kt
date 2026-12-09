@@ -183,7 +183,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     return@launch
                 }
                 val timeoutMs = settingsStore.proxyCheckTimeoutMs.first()
-                val healthService = ProxyHealthService(mtProxyTimeoutMs = timeoutMs)
+                val healthService = ProxyHealthService(
+                    mtProxyTimeoutMs = timeoutMs,
+                    strictMode = settingsStore.strictProxyCheck.first()
+                )
 
                 feedService.fetchToList(
                     output = collected,
@@ -410,7 +413,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val timeoutMs = settingsStore.proxyCheckTimeoutMs.first()
-                val healthService = ProxyHealthService(mtProxyTimeoutMs = timeoutMs)
+                val healthService = ProxyHealthService(
+                    mtProxyTimeoutMs = timeoutMs,
+                    strictMode = settingsStore.strictProxyCheck.first()
+                )
 
                 // Phase 1: availability scan
                 healthService.scanAvailability(
@@ -544,7 +550,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _uiState.update { it.copy(recheckingKeys = it.recheckingKeys + entry.key) }
             val timeoutMs = settingsStore.proxyCheckTimeoutMs.first()
-            val healthService = ProxyHealthService(mtProxyTimeoutMs = timeoutMs)
+            val healthService = ProxyHealthService(
+                mtProxyTimeoutMs = timeoutMs,
+                strictMode = settingsStore.strictProxyCheck.first()
+            )
             val result = withContext(Dispatchers.IO) { healthService.checkOne(entry) }
             if (result.isAvailable) {
                 sortedList.upsertAvailable(entry, result.pingMs)

@@ -51,6 +51,7 @@ class SettingsStore(private val context: Context) {
         val IS_EXPERIMENTAL_MODE = booleanPreferencesKey("is_experimental_mode")
         val LAST_ACTIVE_TAB = intPreferencesKey("last_active_tab")
         val SEARCH_SORT_MODE = stringPreferencesKey("search_sort_mode")
+        val STRICT_PROXY_CHECK = booleanPreferencesKey("strict_proxy_check")
         val UPDATE_LAST_CHECK_AT = longPreferencesKey("update_last_check_at")
         val UPDATE_LATEST_VERSION = stringPreferencesKey("update_latest_version")
         val UPDATE_CHECK_INTERVAL_HOURS = intPreferencesKey("update_check_interval_hours")
@@ -105,6 +106,7 @@ class SettingsStore(private val context: Context) {
     val customCfDomain: Flow<String> = context.dataStore.data.map { it[Keys.CUSTOM_CF_DOMAIN] ?: "" }
     val autoStartOnBoot: Flow<Boolean> = context.dataStore.data.map { it[Keys.AUTO_START_ON_BOOT] ?: false }
     val autoStartOnAppLaunch: Flow<Boolean> = context.dataStore.data.map { it[Keys.AUTO_START_ON_APP_LAUNCH] ?: false }
+    val strictProxyCheck: Flow<Boolean> = context.dataStore.data.map { it[Keys.STRICT_PROXY_CHECK] ?: false }
     val secretKey: Flow<String> = context.dataStore.data.map { it[Keys.SECRET_KEY] ?: "" }
     val lastActiveTab: Flow<Int> = context.dataStore.data.map { it[Keys.LAST_ACTIVE_TAB] ?: 0 }
     val searchSortMode: Flow<String> = context.dataStore.data.map { it[Keys.SEARCH_SORT_MODE] ?: "PING" }
@@ -160,6 +162,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun saveAutoStartOnAppLaunch(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_START_ON_APP_LAUNCH] = enabled }
+    }
+
+    suspend fun saveStrictProxyCheck(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STRICT_PROXY_CHECK] = enabled }
     }
 
     suspend fun saveLastActiveTab(tab: Int) {
