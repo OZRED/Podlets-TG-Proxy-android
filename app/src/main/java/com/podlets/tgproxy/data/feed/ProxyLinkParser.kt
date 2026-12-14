@@ -1,6 +1,9 @@
 ﻿package com.podlets.tgproxy.data.feed
 
 import com.podlets.tgproxy.domain.ProxyEntry
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -10,6 +13,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object ProxyLinkParser {
+    private const val JSON_MAX_DEPTH = 12
+    private const val JSON_MAX_ENTRIES = 500
     private val linkRegex = Regex(
         """(?:tg://proxy/?\?|https?://(?:t\.me|telegram\.me)/proxy\?|/proxy\?)([^"'\s<>]+)""",
         RegexOption.IGNORE_CASE
@@ -46,7 +51,8 @@ object ProxyLinkParser {
         if (html.isNullOrEmpty()) return false
         return html.contains("data-post=", ignoreCase = true) ||
             html.contains("tgme_widget_message", ignoreCase = true) ||
-            tgStatProxyRegex.containsMatchIn(html)
+            tgStatProxyRegex.containsMatchIn(html) ||
+            linkRegex.containsMatchIn(html)
     }
 
     fun parse(text: String?): List<ProxyEntry> = parseFeed(text)
@@ -61,12 +67,77 @@ object ProxyLinkParser {
             parseTgStatPosts(normalized, list)
             if (list.isEmpty()) parseTgStatBlocks(normalized, list, reactions = 0)
         } else {
+            if (looksLikeJsonBody(normalized)) {
+                parseJsonProxyFields(normalized, list)
+            }
             parseTelegramPosts(normalized, list)
             parsePlainLinks(normalized, list, null)
             parsePlainTextProxies(normalized, list, null)
         }
 
         return mergeParsedEntries(list)
+    }
+
+    private fun looksLikeJsonBody(text: String): Boolean {
+        val trimmed = text.trimStart()
+        return trimmed.startsWith("{") || trimmed.startsWith("[")
+    }
+
+    /**
+     * Structural mining of JSON feeds: walks the document and collects
+     * server/port/secret triples from field names (server|host|ip|address|domain,
+     * port, secret) at any nesting depth. Ready-made tg://proxy links inside
+     * JSON strings are covered by the plain-text link regexes afterwards.
+     */
+    private fun parseJsonProxyFields(text: String, list: MutableList<ProxyEntry>) {
+        val root: Any? = try {
+            if (text.trimStart().startsWith("{")) JSONObject(text) else JSONArray(text)
+        } catch (e: JSONException) {
+            return
+        }
+        walkJson(root, 0, list)
+    }
+
+    private fun walkJson(node: Any?, depth: Int, out: MutableList<ProxyEntry>) {
+        if (depth > JSON_MAX_DEPTH || out.size >= JSON_MAX_ENTRIES) return
+        when (node) {
+            is JSONObject -> {
+                node.proxyTriple()?.let { out.add(it) }
+                for (key in node.keys()) {
+                    walkJson(node.opt(key), depth + 1, out)
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    walkJson(node.opt(i), depth + 1, out)
+                }
+            }
+        }
+    }
+
+    private fun JSONObject.stringField(key: String): String? {
+        val value = opt(key) ?: return null
+        return when (value) {
+            is String -> value
+            is Number -> value.toString()
+            else -> null
+        }
+    }
+
+    private fun JSONObject.proxyTriple(): ProxyEntry? {
+        var server: String? = null
+        var port: String? = null
+        var secret: String? = null
+        for (key in keys()) {
+            val value = stringField(key) ?: continue
+            when (key.lowercase(Locale.US)) {
+                "server", "host", "ip", "address", "domain" -> if (server == null) server = value
+                "port" -> if (port == null) port = value
+                "secret" -> if (secret == null) secret = value
+            }
+        }
+        if (server.isNullOrEmpty() || port.isNullOrEmpty() || secret.isNullOrEmpty()) return null
+        return buildEntry(server, port, secret)
     }
 
     private fun htmlLooksLikeTgStat(html: String): Boolean =

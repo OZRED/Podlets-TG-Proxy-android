@@ -34,20 +34,23 @@ class ProxyFeedService {
                 Log.i("PodletsTGProxy", feedMsg)
 
                 val html = HttpDownloadHelper.download(url, timeoutMs = 20_000L, maxAttempts = 2)
-                if (!ProxyLinkParser.looksLikeTelegramFeed(html)) {
+                var parsed = ProxyLinkParser.parseFeed(html)
+                if (parsed.isEmpty() && !ProxyLinkParser.looksLikeTelegramFeed(html)) {
+                    parsed = fetchApiFallback(html, url, seen, output, log)
+                }
+                if (parsed.isNotEmpty()) {
+                    val added = emitNewProxies(parsed, seen, output)
+                    val addedMsg = "Лента: $url, +$added прокси"
+                    log?.invoke(addedMsg)
+                    Log.i("PodletsTGProxy", addedMsg)
+                    progress?.invoke(CollectProgress(proxiesFound = seen.size))
+                    if (added > 0 || seen.isNotEmpty()) {
+                        loadedAny = true
+                    }
+                } else {
                     val noPostsMsg = "Лента: ответ без постов, пробуем следующий URL…"
                     log?.invoke(noPostsMsg)
                     Log.w("PodletsTGProxy", noPostsMsg)
-                    continue
-                }
-                val added = emitNewProxies(ProxyLinkParser.parseFeed(html), seen, output)
-                val addedMsg = "Лента: $url, +$added прокси"
-                log?.invoke(addedMsg)
-                Log.i("PodletsTGProxy", addedMsg)
-
-                progress?.invoke(CollectProgress(proxiesFound = seen.size))
-                if (added > 0 || seen.isNotEmpty()) {
-                    loadedAny = true
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -79,6 +82,68 @@ class ProxyFeedService {
             output.add(p)
         }
         return added
+    }
+
+    /**
+     * SPA fallback: the page body has no proxy links of its own (the site renders
+     * them via JS). Ask [FeedApiScanner] for same-origin API candidates, download
+     * the promising ones (plus the page's JS bundles that may reveal more) and
+     * parse whatever comes back with the regular parser.
+     */
+    private suspend fun fetchApiFallback(
+        html: String,
+        sourceUrl: String,
+        seen: MutableSet<String>,
+        output: MutableList<ProxyEntry>,
+        log: ((String) -> Unit)?
+    ): List<ProxyEntry> {
+        val scanMsg = "Лента: ссылок в ответе нет, ищем API источника…"
+        log?.invoke(scanMsg)
+        Log.i("PodletsTGProxy", scanMsg)
+
+        val candidates = LinkedHashSet(FeedApiScanner.findEndpoints(html, sourceUrl))
+        if (candidates.size < FeedApiScanner.MAX_CANDIDATES) {
+            for (asset in FeedApiScanner.findScriptAssets(html, sourceUrl)) {
+                if (candidates.size >= FeedApiScanner.MAX_CANDIDATES) break
+                coroutineContext.ensureActive()
+                val js = runCatching {
+                    HttpDownloadHelper.download(asset, timeoutMs = 10_000L, maxAttempts = 1)
+                }.getOrNull() ?: continue
+                FeedApiScanner.findEndpoints(js, sourceUrl).forEach { candidates.add(it) }
+            }
+        }
+        if (candidates.isEmpty()) {
+            val noneMsg = "Лента: API источника не найден, пробуем следующий URL…"
+            log?.invoke(noneMsg)
+            Log.i("PodletsTGProxy", noneMsg)
+            return emptyList()
+        }
+
+        val result = mutableListOf<ProxyEntry>()
+        for (candidate in candidates) {
+            coroutineContext.ensureActive()
+            val apiMsg = "Лента: пробуем API $candidate…"
+            log?.invoke(apiMsg)
+            Log.i("PodletsTGProxy", apiMsg)
+            try {
+                val body = HttpDownloadHelper.download(candidate, timeoutMs = 15_000L, maxAttempts = 1)
+                val parsed = ProxyLinkParser.parseFeed(body)
+                if (parsed.isNotEmpty()) {
+                    val apiOkMsg = "Лента: API $candidate, +${parsed.size} прокси"
+                    log?.invoke(apiOkMsg)
+                    Log.i("PodletsTGProxy", apiOkMsg)
+                    result.addAll(parsed)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val apiErrMsg = "Лента: API $candidate недоступен (${e.message})"
+                log?.invoke(apiErrMsg)
+                Log.w("PodletsTGProxy", apiErrMsg)
+            }
+            if (result.size >= 200) break
+        }
+        return result
     }
 
     companion object {
