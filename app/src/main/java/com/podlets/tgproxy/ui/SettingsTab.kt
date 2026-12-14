@@ -55,21 +55,6 @@ private fun generateRandomSecret(): String {
 private fun formatSeconds(ms: Int): String =
     if (ms % 1000 == 0) "${ms / 1000}" else String.format("%.1f", ms / 1000f)
 
-fun openTelegram(context: Context, url: String) {
-    try {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(
-            context,
-            com.podlets.tgproxy.R.string.telegram_not_found,
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsTab(settingsStore: SettingsStore) {
     val context = LocalContext.current

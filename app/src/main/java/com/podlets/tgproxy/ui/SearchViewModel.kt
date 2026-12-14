@@ -32,13 +32,9 @@ data class SearchUiState(
     val isSearching: Boolean = false,
     val searchCancelled: Boolean = false,
     val fetchComplete: Boolean = false,
-    val refiningPings: Boolean = false,
     val progressPercent: Int = 0,
     val progressText: String = "",
-    val statusText: String = "",
     val activityLine: String = "",
-    val foundCount: Int = 0,
-    val showFoundCount: Boolean = false,
     val showPullHint: Boolean = false,
     val proxies: List<ProxyEntry> = emptyList(),
     val recheckingKeys: Set<String> = emptySet(),
@@ -97,22 +93,14 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
             if (cachedData.proxies.isNotEmpty()) {
                 sortedList.initFrom(cachedData.proxies)
                 val snapshot = sortedList.snapshot()
-                val status = if (cachedData.isCustomCheck) {
-                    getApplication<Application>().getString(R.string.custom_check_done, snapshot.size)
-                } else {
-                    getApplication<Application>().getString(R.string.search_done, snapshot.size)
-                }
                 _uiState.update {
                     it.copy(
                         hasSearched = true,
                         isSearching = false,
                         showPullHint = true,
-                        showFoundCount = snapshot.isNotEmpty(),
-                        foundCount = snapshot.size,
                         sortMode = mode,
                         isCustomCheck = cachedData.isCustomCheck,
-                        proxies = snapshot,
-                        statusText = status
+                        proxies = snapshot
                     )
                 }
             } else {
@@ -177,7 +165,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 showPullHint = false,
                 isCustomCheck = false,
                 progressText = connectingText,
-                statusText = connectingText,
                 activityLine = connectingText,
                 sortMode = sortMode
             )
@@ -227,7 +214,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update {
                         it.copy(
                             fetchComplete = true,
-                            showFoundCount = collected.isNotEmpty(),
                             activityLine = ""
                         )
                     }
@@ -267,9 +253,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                             viewModelScope.launch(Dispatchers.Main.immediate) {
                                 _uiState.update {
                                     it.copy(
-                                        proxies = sortedList.snapshot(),
-                                        foundCount = sortedList.count,
-                                        showFoundCount = true
+                                        proxies = sortedList.snapshot()
                                     )
                                 }
                             }
@@ -286,7 +270,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     refineDone = 0
                     refiningPings = true
                     withContext(Dispatchers.Main) {
-                        _uiState.update { it.copy(refiningPings = true) }
                         updateOverallProgress()
                     }
 
@@ -317,9 +300,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                                 _uiState.update {
                                     it.copy(
                                         recheckingKeys = it.recheckingKeys - result.entry.key,
-                                        proxies = sortedList.snapshot(),
-                                        foundCount = sortedList.count,
-                                        showFoundCount = sortedList.count > 0
+                                        proxies = sortedList.snapshot()
                                     )
                                 }
                             }
@@ -333,15 +314,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                         _uiState.update {
                             it.copy(
                                 isSearching = false,
-                                refiningPings = false,
                                 progressPercent = 100,
                                 activityLine = "",
                                 recheckingKeys = emptySet(),
-                                showPullHint = sortedList.count > 0,
-                                statusText = getApplication<Application>().getString(
-                                    R.string.search_done,
-                                    sortedList.count
-                                )
+                                showPullHint = sortedList.count > 0
                             )
                         }
                     }
@@ -359,7 +335,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update {
                         it.copy(
                             isSearching = false,
-                            refiningPings = false,
                             feedError = e.message ?: e.toString()
                         )
                     }
@@ -371,7 +346,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update {
                         it.copy(
                             isSearching = false,
-                            refiningPings = false,
                             recheckingKeys = emptySet()
                         )
                     }
@@ -425,7 +399,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 fetchComplete = true,
                 isCustomCheck = true,
                 progressText = checkingText,
-                statusText = checkingText,
                 activityLine = "",
                 sortMode = sortMode
             )
@@ -460,9 +433,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                             viewModelScope.launch(Dispatchers.Main.immediate) {
                                 _uiState.update {
                                     it.copy(
-                                        proxies = sortedList.snapshot(),
-                                        foundCount = sortedList.count,
-                                        showFoundCount = true
+                                        proxies = sortedList.snapshot()
                                     )
                                 }
                             }
@@ -479,7 +450,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     refineDone = 0
                     refiningPings = true
                     withContext(Dispatchers.Main) {
-                        _uiState.update { it.copy(refiningPings = true) }
                         updateOverallProgress()
                     }
 
@@ -510,9 +480,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                                 _uiState.update {
                                     it.copy(
                                         recheckingKeys = it.recheckingKeys - result.entry.key,
-                                        proxies = sortedList.snapshot(),
-                                        foundCount = sortedList.count,
-                                        showFoundCount = sortedList.count > 0
+                                        proxies = sortedList.snapshot()
                                     )
                                 }
                             }
@@ -526,15 +494,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                         _uiState.update {
                             it.copy(
                                 isSearching = false,
-                                refiningPings = false,
                                 progressPercent = 100,
                                 activityLine = "",
                                 recheckingKeys = emptySet(),
-                                showPullHint = sortedList.count > 0,
-                                statusText = getApplication<Application>().getString(
-                                    R.string.custom_check_done,
-                                    sortedList.count
-                                )
+                                showPullHint = sortedList.count > 0
                             )
                         }
                     }
@@ -552,7 +515,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update {
                         it.copy(
                             isSearching = false,
-                            refiningPings = false,
                             feedError = e.message ?: e.toString()
                         )
                     }
@@ -564,7 +526,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update {
                         it.copy(
                             isSearching = false,
-                            refiningPings = false,
                             recheckingKeys = emptySet()
                         )
                     }
@@ -598,8 +559,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 it.copy(
                     recheckingKeys = it.recheckingKeys - entry.key,
                     proxies = sortedList.snapshot(),
-                    foundCount = sortedList.count,
-                    showFoundCount = sortedList.count > 0,
                     activityLine = logLine
                 )
             }
@@ -646,9 +605,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                         withContext(Dispatchers.Main.immediate) {
                             _uiState.update {
                                 it.copy(
-                                    proxies = sortedList.snapshot(),
-                                    foundCount = sortedList.count,
-                                    showFoundCount = sortedList.count > 0
+                                    proxies = sortedList.snapshot()
                                 )
                             }
                         }
@@ -704,7 +661,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         Log.i("PodletsTGProxy", line)
         viewModelScope.launch(Dispatchers.Main.immediate) {
             _uiState.update {
-                it.copy(activityLine = line, statusText = line)
+                it.copy(activityLine = line)
             }
         }
     }
@@ -746,9 +703,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 progressPercent = percent.coerceIn(0, 100),
-                progressText = progressText,
-                foundCount = sortedList.count,
-                showFoundCount = state.fetchComplete && sortedList.count > 0
+                progressText = progressText
             )
         }
     }
@@ -783,11 +738,8 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 isSearching = false,
-                refiningPings = false,
                 progressPercent = 0,
                 progressText = app.getString(R.string.search_paused),
-                statusText = app.getString(R.string.search_paused),
-                showFoundCount = sortedList.count > 0,
                 recheckingKeys = emptySet(),
                 showPullHint = sortedList.count > 0
             )

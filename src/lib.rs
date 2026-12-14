@@ -184,13 +184,6 @@ fn set_pool_size_impl(size: i32) {
     POOL_SIZE.store(n, Ordering::Relaxed);
 }
 
-fn set_buffer_size_kb_impl(kb: i32) {
-    let n = kb.clamp(4, 4096);
-    BUFFER_SIZE.store(n * 1024, Ordering::Relaxed);
-    RECV_BUF.store(n * 1024, Ordering::Relaxed);
-    SEND_BUF.store(n * 1024, Ordering::Relaxed);
-}
-
 fn set_cf_proxy_cache_dir_impl(dir: String) {
     CFPROXY.write().cache_dir = dir.trim().to_string();
 }
@@ -207,14 +200,6 @@ fn set_cf_proxy_config_impl(enabled: bool, user_domain: String) {
             .write()
             .update_domains_list(&cfg.domains);
     }
-}
-
-fn set_cf_worker_domains_impl(raw: String) {
-    *CF_WORKER_DOMAINS.write() = coerce_domain_list_str(&raw);
-}
-
-fn set_fake_tls_domain_impl(d: String) {
-    *FAKE_TLS_DOMAIN.write() = d.trim().to_string();
 }
 
 fn secret_with_prefix_string() -> String {
@@ -280,15 +265,6 @@ pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setPoolSize(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setBufferSizeKb(
-    _env: JNIEnv,
-    _class: JClass,
-    kb: jint,
-) {
-    set_buffer_size_kb_impl(kb);
-}
-
-#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setCfProxyCacheDir(
     mut env: JNIEnv,
     _class: JClass,
@@ -308,53 +284,6 @@ pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setCfProxyConfig(
 ) {
     let domain = jstring_to_string(&mut env, user_domain);
     set_cf_proxy_config_impl(enabled != 0, domain);
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setCfWorkerDomains(
-    mut env: JNIEnv,
-    _class: JClass,
-    domains: JString,
-) {
-    let raw = jstring_to_string(&mut env, domains);
-    set_cf_worker_domains_impl(raw);
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setFakeTlsDomain(
-    mut env: JNIEnv,
-    _class: JClass,
-    domain: JString,
-) {
-    let d = jstring_to_string(&mut env, domain);
-    set_fake_tls_domain_impl(d);
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setDisableSecure(
-    _env: JNIEnv,
-    _class: JClass,
-    v: jboolean,
-) {
-    DISABLE_SECURE.store(v != 0, Ordering::Relaxed);
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setForceTestDc(
-    _env: JNIEnv,
-    _class: JClass,
-    v: jboolean,
-) {
-    FORCE_TEST_DC.store(v != 0, Ordering::Relaxed);
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_podlets_tgproxy_NativeProxy_setProxyProtocol(
-    _env: JNIEnv,
-    _class: JClass,
-    v: jboolean,
-) {
-    PROXY_PROTOCOL.store(v != 0, Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]

@@ -41,7 +41,6 @@
     <string name="sort_rating">По рейтингу</string>
     <string name="proxy_sources">Источники поиска прокси</string>
     <string name="proxy_sources_desc">Ссылки на каналы TGStat или списки прокси</string>
-    <string name="strict_proxy_check">Строгая проверка прокси</string>
     <string name="strict_proxy_check_desc">Подтверждать прокси обменом req_pq/resPQ с Telegram DC. Неподтверждённые удаляются. Медленнее; перегруженные прокси могут отсеиваться ошибочно</string>
     <string name="strict_badge">Строгий</string>
     <string name="check_card_title">Проверка прокси</string>
@@ -156,7 +155,6 @@
     <string name="notification_error">Ошибка: %1$s</string>
     <string name="notification_running">Прокси работает</string>
     <string name="notification_traffic">Трафик: %1$s · %2$d сесс.</string>
-    <string name="notification_restarting">Перезапуск прокси...</string>
     <string name="notification_stopping">Остановка прокси...</string>
     <string name="notification_channel_name">Фоновый Прокси</string>
     <string name="notification_channel_description">Уведомление о работе прокси-сервера</string>

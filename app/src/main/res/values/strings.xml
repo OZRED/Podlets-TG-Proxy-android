@@ -41,7 +41,6 @@
     <string name="sort_rating">By rating</string>
     <string name="proxy_sources">Proxy sources</string>
     <string name="proxy_sources_desc">URLs or TGStat channels to fetch MTProto proxies from</string>
-    <string name="strict_proxy_check">Strict proxy check</string>
     <string name="strict_proxy_check_desc">Confirm proxies via req_pq/resPQ with a Telegram DC. Unverified proxies are removed. Slower; overloaded proxies may be falsely rejected</string>
     <string name="strict_badge">Strict</string>
     <string name="check_card_title">Proxy check</string>
@@ -156,7 +155,6 @@
     <string name="notification_error">Error: %1$s</string>
     <string name="notification_running">Proxy is running</string>
     <string name="notification_traffic">Traffic: %1$s · %2$d sess.</string>
-    <string name="notification_restarting">Restarting proxy...</string>
     <string name="notification_stopping">Stopping proxy...</string>
     <string name="notification_channel_name">Background Proxy</string>
     <string name="notification_channel_description">Proxy server status notification</string>

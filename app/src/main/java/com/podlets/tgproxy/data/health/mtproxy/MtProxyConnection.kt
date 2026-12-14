@@ -201,7 +201,6 @@ internal object MtProxyConnection {
             socket = socket,
             input = input,
             output = output,
-            secret = secret,
             sendCipher = sendCipher,
             recvCipher = recvCipher,
             tlsWrapped = wrappedInTls

@@ -9,15 +9,6 @@ internal object MtProtoTelegramCheck {
     private const val REQ_PQ_MULTI = 0xbe7e8ef1.toInt() // req_pq_multi#be7e8ef1
     private const val RES_PQ = 0x05162463
 
-    fun verify(host: String, port: Int, secretHex: String, timeoutMs: Int): Boolean {
-        val session = MtProxyConnection.openSession(host, port, secretHex, timeoutMs) ?: return false
-        return try {
-            verifyWithSession(session, timeoutMs, label = ProxyCheckLog.label(host, port))
-        } finally {
-            session.close()
-        }
-    }
-
     /**
      * MTProxy handshake succeeded; try req_pq/resPQ through this session.
      * [timeoutMs] is the budget for THIS attempt; callers (strict mode) split the

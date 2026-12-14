@@ -22,27 +22,6 @@ object ProxyController {
 
     private const val TAG = "ProxyController"
 
-    /**
-     * Synchronous fast start targeting ProxyService with ACTION_START.
-     * Guaranteed to execute within the immediate user click interaction window
-     * (e.g. from Quick Settings Tile) to prevent ForegroundServiceStartNotAllowedException on Android 12+.
-     */
-    fun startSync(context: Context): Boolean {
-        return try {
-            val appContext = context.applicationContext
-            ContextCompat.startForegroundService(
-                appContext,
-                Intent(appContext, ProxyService::class.java).apply {
-                    action = ProxyService.ACTION_START
-                }
-            )
-            true
-        } catch (e: Throwable) {
-            Log.e(TAG, "Failed to start foreground service synchronously", e)
-            false
-        }
-    }
-
     suspend fun loadConfig(context: Context): ProxyLaunchConfig? {
         val settingsStore = SettingsStore(context)
         settingsStore.migrateLegacyDefaults()

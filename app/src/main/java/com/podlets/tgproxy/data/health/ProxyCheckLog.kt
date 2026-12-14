@@ -16,7 +16,7 @@ object ProxyCheckLog {
     private const val PREFIX = "[Проверка]"
 
     /** Live per-proxy check stage, keyed by `host:port` (label), for in-list UI status. */
-    data class Stage(val label: String, val text: String, val isFailure: Boolean = false)
+    data class Stage(val label: String, val text: String)
 
     private val stages = MutableStateFlow<Map<String, Stage>>(emptyMap())
     val stageFlow: StateFlow<Map<String, Stage>> = stages.asStateFlow()
@@ -25,14 +25,14 @@ object ProxyCheckLog {
         Log.i(TAG, line)
     }
 
-    private fun setStage(label: String, text: String, isFailure: Boolean) {
+    private fun setStage(label: String, text: String) {
         emit("$PREFIX $label — $text")
-        stages.value = stages.value + (label to Stage(label, text, isFailure))
+        stages.value = stages.value + (label to Stage(label, text))
     }
 
-    fun progress(label: String, detail: String) = setStage(label, detail, isFailure = false)
+    fun progress(label: String, detail: String) = setStage(label, detail)
 
-    fun failure(label: String, detail: String) = setStage(label, detail, isFailure = true)
+    fun failure(label: String, detail: String) = setStage(label, detail)
 
     /** Terminal verdict — the transient stage line is cleared. */
     fun verdict(label: String, ok: Boolean, detail: String) {

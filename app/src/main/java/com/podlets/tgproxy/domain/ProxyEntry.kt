@@ -32,6 +32,4 @@ data class ProxyEntry(
 
     val publishedCaption: String?
         get() = publishedDisplay?.let { "Опубликовано: $it" }
-
-    fun clone(): ProxyEntry = copy()
 }

@@ -15,7 +15,7 @@ import java.net.Socket
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
-data class ScanProgress(val completed: Int, val total: Int)
+data class ScanProgress(val completed: Int)
 
 data class ProxyCheckResult(
     val entry: ProxyEntry,
@@ -146,7 +146,6 @@ class ProxyHealthService(
         check: suspend (ProxyEntry) -> ProxyCheckResult
     ) = coroutineScope {
         if (proxies.isEmpty()) return@coroutineScope
-        val total = proxies.size
         val completed = java.util.concurrent.atomic.AtomicInteger(0)
         val gate = Semaphore(concurrency.coerceAtLeast(1))
 
@@ -158,7 +157,7 @@ class ProxyHealthService(
                         onChecking(proxy)
                         onChecked(check(proxy))
                     } finally {
-                        onProgress(ScanProgress(completed.incrementAndGet(), total))
+                        onProgress(ScanProgress(completed.incrementAndGet()))
                     }
                 }
             }

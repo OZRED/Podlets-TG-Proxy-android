@@ -30,7 +30,6 @@ class ProxyService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var statsJob: Job? = null
-    private var restartJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var networkDebounceJob: Job? = null
     private var lastActiveTrafficAtMs: Long = 0L
@@ -55,7 +54,6 @@ class ProxyService : Service() {
     companion object {
         const val ACTION_START = "com.podlets.tgproxy.START"
         const val ACTION_STOP = "com.podlets.tgproxy.STOP"
-        const val ACTION_RESTART = "com.podlets.tgproxy.RESTART"
         const val EXTRA_BIND_IP = "EXTRA_BIND_IP"
         const val EXTRA_PORT = "EXTRA_PORT"
         const val EXTRA_IPS = "EXTRA_IPS"
@@ -111,9 +109,6 @@ class ProxyService : Service() {
             }
             ACTION_STOP -> {
                 stopProxy()
-            }
-            ACTION_RESTART -> {
-                restartProxy()
             }
             null -> {
                 // Service restarted by system after being killed (START_REDELIVER_INTENT)
@@ -348,38 +343,6 @@ class ProxyService : Service() {
         }
     }
 
-    private fun restartProxy() {
-        if (restartJob?.isActive == true) return
-        if (lastPort <= 0 || lastSecretKey.isEmpty()) {
-            Log.w(TAG, "Restart requested without saved proxy configuration")
-            return
-        }
-
-        restartJob = serviceScope.launch {
-            Log.i(TAG, "Restarting proxy from notification")
-            updateNotification(getString(R.string.notification_restarting), force = true)
-
-            statsJob?.cancel()
-            statsJob = null
-
-            requestNativeStop("restart")
-            releaseWakeLock()
-            updateRunningState(false)
-            delay(350.milliseconds)
-
-            startProxy(
-                bindIp = lastBindIp,
-                port = lastPort,
-                ips = lastIps,
-                poolSize = lastPoolSize,
-                cfEnabled = lastCfEnabled,
-                cfPriority = lastCfPriority,
-                cfDomain = lastCfDomain,
-                secretKey = lastSecretKey
-            )
-        }
-    }
-
     private fun extractStat(stats: String, key: String): String {
         val idx = stats.indexOf(key)
         if (idx == -1) return "0B"
@@ -409,8 +372,6 @@ class ProxyService : Service() {
     private fun stopProxy() {
         if (stopInProgress) return
         stopInProgress = true
-        restartJob?.cancel()
-        restartJob = null
         statsJob?.cancel()
         statsJob = null
         unregisterNetworkCallback()
@@ -675,8 +636,6 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
-        restartJob?.cancel()
-        restartJob = null
         statsJob?.cancel()
         statsJob = null
         unregisterNetworkCallback()

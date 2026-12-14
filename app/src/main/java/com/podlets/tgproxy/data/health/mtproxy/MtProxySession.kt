@@ -9,7 +9,6 @@ internal class MtProxySession(
     val socket: Socket,
     val input: InputStream,
     val output: OutputStream,
-    val secret: MtProxySecret,
     val sendCipher: AesCtrState,
     val recvCipher: AesCtrState,
     val tlsWrapped: Boolean
