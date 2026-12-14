@@ -15,6 +15,12 @@ import java.util.Locale
 object ProxyLinkParser {
     private const val JSON_MAX_DEPTH = 12
     private const val JSON_MAX_ENTRIES = 500
+    private val validSecretRegex = Regex("""^[0-9a-fA-F+/=]+$""")
+    private val whitespaceRegex = Regex("""\s""")
+    private val placeholderServers = setOf(
+        "ip", "host", "server", "address", "domain",
+        "localhost", "0.0.0.0", "127.0.0.1", "1.2.3.4"
+    )
     private val linkRegex = Regex(
         """(?:tg://proxy/?\?|https?://(?:t\.me|telegram\.me)/proxy\?|/proxy\?)([^"'\s<>]+)""",
         RegexOption.IGNORE_CASE
@@ -272,12 +278,21 @@ object ProxyLinkParser {
         val trimmedServer = stripTags(server).trim().trim('`').trimEnd('.')
         val trimmedSecret = stripTags(secret).trim().trim('`')
         if (trimmedServer.isBlank() || port <= 0 || trimmedSecret.isBlank()) return null
-        if (trimmedServer.equals("Unknown", ignoreCase = true) ||
-            trimmedServer.equals("For", ignoreCase = true)
-        ) {
-            return null
-        }
+        // Secrets are hex (dd/ee/plain) or base64 — reject guide placeholders like "eeТВОЙ_СЕКРЕТ".
+        if (!validSecretRegex.matches(trimmedSecret)) return null
+        // Real servers are bare hostnames/IPs; FAQ examples contain spaces ("— YOUR PROXY HERE —").
+        if (whitespaceRegex.containsMatchIn(trimmedServer)) return null
+        if (isPlaceholderServer(trimmedServer)) return null
         return ProxyEntry(trimmedServer, port, trimmedSecret)
+    }
+
+    /** Documentation/example hosts from guides and FAQ texts are never real proxies. */
+    private fun isPlaceholderServer(server: String): Boolean {
+        val lower = server.lowercase(Locale.US)
+        if (lower in placeholderServers) return true
+        if (lower.contains("example.")) return true
+        if (lower.startsWith("your")) return true
+        return false
     }
 
     private fun tryParseQuery(rawQuery: String): ProxyEntry? {

@@ -35,7 +35,7 @@ class ProxyFeedService {
 
                 val html = HttpDownloadHelper.download(url, timeoutMs = 20_000L, maxAttempts = 2)
                 var parsed = ProxyLinkParser.parseFeed(html)
-                if (parsed.isEmpty() && !ProxyLinkParser.looksLikeTelegramFeed(html)) {
+                if (parsed.isEmpty()) {
                     parsed = fetchApiFallback(html, url, seen, output, log)
                 }
                 if (parsed.isNotEmpty()) {
