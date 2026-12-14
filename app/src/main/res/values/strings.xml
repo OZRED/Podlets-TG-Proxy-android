@@ -139,9 +139,6 @@
     <string name="donate_crypto_wallets">Crypto Wallets</string>
     <string name="donate_copied">Wallet address copied</string>
     <string name="donate_footer_note">Donations help pay for servers, domains, and proxy infrastructure. Thank you! ❤️</string>
-    <string name="feature_live_ping">Live ping</string>
-    <string name="feature_tgstat">TGStat feeds</string>
-    <string name="feature_one_click">1-tap connect</string>
     <string name="update_new_tag_title">New tag found</string>
     <string name="update_available_title">Update available</string>
     <string name="update_new_tag_description">GitHub has a newer tag %1$s. It looks like the published release has not caught up yet.</string>
