@@ -22,7 +22,7 @@ class SettingsStore(private val context: Context) {
         private const val LEGACY_DIRECT_DC_IP = "149.154.167.220"
         const val DEFAULT_LOG_SHOW_INFO = false
         const val DEFAULT_LOG_SHOW_ERROR = false
-        const val DEFAULT_PROXY_FEED_SOURCES = "https://tgstat.com/channel/@ProxyMTProto\nhttps://tgstat.ru/channel/@ProxyMTProto"
+        const val DEFAULT_PROXY_FEED_SOURCES = "https://tgstat.com/channel/@ProxyMTProto\nhttps://tgstat.ru/channel/@ProxyMTProto\nhttps://trustat.me/telegram/channels/proxymtproto"
         const val DEFAULT_PROXY_CHECK_TIMEOUT_MS = 5000
         const val DEFAULT_TCP_CHECK_TIMEOUT_MS = 3500
         const val DEFAULT_SCAN_CONCURRENCY = 12

@@ -693,7 +693,8 @@ fun SettingsTab(settingsStore: SettingsStore) {
                                 settingsStore.saveProxyFeedSources(
                                     listOf(
                                         "https://tgstat.com/channel/@ProxyMTProto",
-                                        "https://tgstat.ru/channel/@ProxyMTProto"
+                                        "https://tgstat.ru/channel/@ProxyMTProto",
+                                        "https://trustat.me/telegram/channels/proxymtproto"
                                     )
                                 )
                             }
@@ -724,7 +725,7 @@ fun SettingsTab(settingsStore: SettingsStore) {
                     OutlinedTextField(
                         value = newSourceText,
                         onValueChange = { newSourceText = it },
-                        placeholder = { Text("https://tgstat.com/channel/@Name") },
+                        placeholder = { Text("https://example.com/page-with-proxies") },
                         singleLine = true,
                         isError = !newUrlValid,
                         modifier = Modifier.fillMaxWidth()

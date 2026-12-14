@@ -84,7 +84,8 @@ class ProxyFeedService {
     companion object {
         private val TGSTAT_URLS = listOf(
             "https://tgstat.com/channel/@ProxyMTProto",
-            "https://tgstat.ru/channel/@ProxyMTProto"
+            "https://tgstat.ru/channel/@ProxyMTProto",
+            "https://trustat.me/telegram/channels/proxymtproto"
         )
     }
 }
