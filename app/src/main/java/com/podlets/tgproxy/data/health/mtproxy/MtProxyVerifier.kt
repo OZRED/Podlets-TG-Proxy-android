@@ -7,13 +7,15 @@ import com.podlets.tgproxy.data.health.ProxyCheckLog
  */
 object MtProxyVerifier {
     const val DEFAULT_CHECK_TIMEOUT_MS = 12_000
+    const val MAX_STRICT_ATTEMPTS = 3
 
     fun measurePing(
         host: String,
         port: Int,
         secretHex: String,
         timeoutMs: Int = DEFAULT_CHECK_TIMEOUT_MS,
-        strict: Boolean = false
+        strict: Boolean = false,
+        strictAttempts: Int = 2
     ): Int? {
         if (MtProxySecret.parse(secretHex) == null) return null
         val start = System.currentTimeMillis()
@@ -21,28 +23,31 @@ object MtProxyVerifier {
         val session = MtProxyConnection.openSession(host, port, secretHex, timeoutMs) ?: return null
         return try {
             val left = (timeoutMs - elapsed(start)).toInt().coerceAtLeast(500)
-            // Strict mode: attempt 1 on this session with half the remaining budget;
-            // on failure re-open a fresh session (new obfuscated init) for attempt 2.
-            val firstBudget = if (strict) MtProtoTelegramCheck.splitBudget(left, 2)[0] else left
+            // Strict mode: the time budget is split across attempts; on each failure the
+            // session is re-opened (new obfuscated init) while time remains.
+            val attempts = if (strict) strictAttempts.coerceIn(1, MAX_STRICT_ATTEMPTS) else 1
+            val firstBudget = if (attempts > 1) MtProtoTelegramCheck.splitBudget(left, attempts)[0] else left
             var ok = MtProtoTelegramCheck.verifyWithSession(session, firstBudget, strict = false, label = label)
-            if (!ok && strict) {
-                session.close()
-                val reLeft = (timeoutMs - elapsed(start)).toInt()
-                if (reLeft >= 2000) {
-                    ProxyCheckLog.progress(label, "STRICT: переоткрытие сессии (2/2, бюджет ${reLeft}ms)")
-                    val session2 = MtProxyConnection.openSession(host, port, secretHex, reLeft)
-                    if (session2 != null) {
-                        try {
-                            ok = MtProtoTelegramCheck.verifyWithSession(
-                                session2,
-                                MtProtoTelegramCheck.splitBudget(reLeft, 1)[0],
-                                strict = false,
-                                label = label
-                            )
-                        } finally {
-                            session2.close()
-                        }
+            if (!ok && attempts > 1) {
+                for (attempt in 2..attempts) {
+                    session.close()
+                    val reLeft = (timeoutMs - elapsed(start)).toInt()
+                    if (reLeft < 2000) break
+                    val remaining = attempts - attempt + 1
+                    ProxyCheckLog.progress(label, "STRICT: переоткрытие сессии ($attempt/$attempts, бюджет ${reLeft}ms)")
+                    val retrySession = MtProxyConnection.openSession(host, port, secretHex, reLeft)
+                    if (retrySession == null) break
+                    try {
+                        ok = MtProtoTelegramCheck.verifyWithSession(
+                            retrySession,
+                            MtProtoTelegramCheck.splitBudget(reLeft, remaining)[0],
+                            strict = false,
+                            label = label
+                        )
+                    } finally {
+                        retrySession.close()
                     }
+                    if (ok) break
                 }
             }
             if (ok) {

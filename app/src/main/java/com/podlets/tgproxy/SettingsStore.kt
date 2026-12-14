@@ -24,11 +24,17 @@ class SettingsStore(private val context: Context) {
         const val DEFAULT_LOG_SHOW_ERROR = false
         const val DEFAULT_PROXY_FEED_SOURCES = "https://tgstat.com/channel/@ProxyMTProto\nhttps://tgstat.ru/channel/@ProxyMTProto"
         const val DEFAULT_PROXY_CHECK_TIMEOUT_MS = 5000
+        const val DEFAULT_TCP_CHECK_TIMEOUT_MS = 3500
+        const val DEFAULT_SCAN_CONCURRENCY = 12
+        const val DEFAULT_STRICT_CHECK_ATTEMPTS = 2
     }
 
     private object Keys {
         val PROXY_FEED_SOURCES = stringPreferencesKey("proxy_feed_sources")
         val PROXY_CHECK_TIMEOUT_MS = intPreferencesKey("proxy_check_timeout_ms")
+        val TCP_CHECK_TIMEOUT_MS = intPreferencesKey("tcp_check_timeout_ms")
+        val SCAN_CONCURRENCY = intPreferencesKey("scan_concurrency")
+        val STRICT_CHECK_ATTEMPTS = intPreferencesKey("strict_check_attempts")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val IS_DYNAMIC_COLOR = booleanPreferencesKey("is_dynamic_color")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
@@ -74,11 +80,36 @@ class SettingsStore(private val context: Context) {
     val proxyCheckTimeoutMs: Flow<Int> = context.dataStore.data.map { prefs ->
         prefs[Keys.PROXY_CHECK_TIMEOUT_MS] ?: DEFAULT_PROXY_CHECK_TIMEOUT_MS
     }
+    val tcpCheckTimeoutMs: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[Keys.TCP_CHECK_TIMEOUT_MS] ?: DEFAULT_TCP_CHECK_TIMEOUT_MS
+    }
+    val scanConcurrency: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SCAN_CONCURRENCY] ?: DEFAULT_SCAN_CONCURRENCY
+    }
+    val strictCheckAttempts: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[Keys.STRICT_CHECK_ATTEMPTS] ?: DEFAULT_STRICT_CHECK_ATTEMPTS
+    }
 
     suspend fun saveProxyFeedSources(sources: List<String>) {
         context.dataStore.edit { prefs ->
             prefs[Keys.PROXY_FEED_SOURCES] = sources.joinToString("\n")
         }
+    }
+
+    suspend fun saveProxyCheckTimeoutMs(timeoutMs: Int) {
+        context.dataStore.edit { it[Keys.PROXY_CHECK_TIMEOUT_MS] = timeoutMs.coerceIn(3000, 15_000) }
+    }
+
+    suspend fun saveTcpCheckTimeoutMs(timeoutMs: Int) {
+        context.dataStore.edit { it[Keys.TCP_CHECK_TIMEOUT_MS] = timeoutMs.coerceIn(2000, 10_000) }
+    }
+
+    suspend fun saveScanConcurrency(threads: Int) {
+        context.dataStore.edit { it[Keys.SCAN_CONCURRENCY] = threads.coerceIn(4, 16) }
+    }
+
+    suspend fun saveStrictCheckAttempts(attempts: Int) {
+        context.dataStore.edit { it[Keys.STRICT_CHECK_ATTEMPTS] = attempts.coerceIn(1, 3) }
     }
 
     val isExperimentalMode: Flow<Boolean> = context.dataStore.data.map { it[Keys.IS_EXPERIMENTAL_MODE] ?: false }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.*
@@ -50,6 +51,9 @@ private fun generateRandomSecret(): String {
     java.security.SecureRandom().nextBytes(bytes)
     return bytes.joinToString("") { "%02x".format(it) }
 }
+
+private fun formatSeconds(ms: Int): String =
+    if (ms % 1000 == 0) "${ms / 1000}" else String.format("%.1f", ms / 1000f)
 
 fun openTelegram(context: Context, url: String) {
     try {
@@ -99,6 +103,10 @@ fun SettingsTab(settingsStore: SettingsStore) {
     val savedSecretKey by settingsStore.secretKey.collectAsStateWithLifecycle(initialValue = "LOADING")
     val savedSources by settingsStore.proxyFeedSources.collectAsStateWithLifecycle(initialValue = emptyList())
     val strictProxyCheck by settingsStore.strictProxyCheck.collectAsStateWithLifecycle(initialValue = false)
+    val savedCheckTimeoutMs by settingsStore.proxyCheckTimeoutMs.collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_PROXY_CHECK_TIMEOUT_MS)
+    val savedTcpTimeoutMs by settingsStore.tcpCheckTimeoutMs.collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_TCP_CHECK_TIMEOUT_MS)
+    val savedScanConcurrency by settingsStore.scanConcurrency.collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_SCAN_CONCURRENCY)
+    val savedStrictAttempts by settingsStore.strictCheckAttempts.collectAsStateWithLifecycle(initialValue = SettingsStore.DEFAULT_STRICT_CHECK_ATTEMPTS)
     var showAddSourceDialog by remember { mutableStateOf(false) }
 
     if (!isReady) {
@@ -478,6 +486,123 @@ fun SettingsTab(settingsStore: SettingsStore) {
 
         Spacer(Modifier.height(12.dp))
 
+        // Card: Proxy Check (mode + parameters)
+        AppSectionCard {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Default.TaskAlt,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        stringResource(com.podlets.tgproxy.R.string.check_card_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                // Mode switch: Normal / Strict
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = !strictProxyCheck,
+                        onClick = { scope.launch { settingsStore.saveStrictProxyCheck(false) } },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                    ) {
+                        Text(stringResource(com.podlets.tgproxy.R.string.check_mode_normal))
+                    }
+                    SegmentedButton(
+                        selected = strictProxyCheck,
+                        onClick = { scope.launch { settingsStore.saveStrictProxyCheck(true) } },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                    ) {
+                        Text(stringResource(com.podlets.tgproxy.R.string.check_mode_strict))
+                    }
+                }
+
+                Text(
+                    text = stringResource(
+                        if (strictProxyCheck) com.podlets.tgproxy.R.string.strict_proxy_check_desc
+                        else com.podlets.tgproxy.R.string.check_mode_normal_desc
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                CheckParamSlider(
+                    label = stringResource(com.podlets.tgproxy.R.string.param_timeout_check),
+                    value = savedCheckTimeoutMs.toFloat(),
+                    valueRange = 3000f..15_000f,
+                    steps = 11,
+                    valueLabel = {
+                        stringResource(
+                            com.podlets.tgproxy.R.string.param_timeout_check_fmt,
+                            formatSeconds(Math.round(it))
+                        )
+                    }
+                ) { ms ->
+                    scope.launch { settingsStore.saveProxyCheckTimeoutMs(Math.round(ms)) }
+                }
+
+                CheckParamSlider(
+                    label = stringResource(com.podlets.tgproxy.R.string.param_timeout_tcp),
+                    value = savedTcpTimeoutMs.toFloat(),
+                    valueRange = 2000f..10_000f,
+                    steps = 15,
+                    valueLabel = {
+                        stringResource(
+                            com.podlets.tgproxy.R.string.param_timeout_tcp_fmt,
+                            formatSeconds(Math.round(it))
+                        )
+                    }
+                ) { ms ->
+                    scope.launch { settingsStore.saveTcpCheckTimeoutMs(Math.round(ms)) }
+                }
+
+                CheckParamSlider(
+                    label = stringResource(com.podlets.tgproxy.R.string.param_scan_threads),
+                    value = savedScanConcurrency.toFloat(),
+                    valueRange = 4f..16f,
+                    steps = 11,
+                    valueLabel = {
+                        stringResource(
+                            com.podlets.tgproxy.R.string.param_scan_threads_fmt,
+                            Math.round(it)
+                        )
+                    }
+                ) { n ->
+                    scope.launch { settingsStore.saveScanConcurrency(Math.round(n)) }
+                }
+
+                if (strictProxyCheck) {
+                    CheckParamSlider(
+                        label = stringResource(com.podlets.tgproxy.R.string.param_attempts),
+                        value = savedStrictAttempts.toFloat(),
+                        valueRange = 1f..3f,
+                        steps = 1,
+                        valueLabel = {
+                            stringResource(
+                                com.podlets.tgproxy.R.string.param_attempts_fmt,
+                                Math.round(it)
+                            )
+                        }
+                    ) { n ->
+                        scope.launch { settingsStore.saveStrictCheckAttempts(Math.round(n)) }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
         // Card: Search Proxy Sources
         AppSectionCard {
             Column(
@@ -507,32 +632,6 @@ fun SettingsTab(settingsStore: SettingsStore) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            stringResource(com.podlets.tgproxy.R.string.strict_proxy_check),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = strictProxyCheck,
-                            onCheckedChange = { enabled ->
-                                scope.launch { settingsStore.saveStrictProxyCheck(enabled) }
-                            }
-                        )
-                    }
-                    Text(
-                        stringResource(com.podlets.tgproxy.R.string.strict_proxy_check_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
 
                 savedSources.forEachIndexed { index, sourceUrl ->
                     Surface(
@@ -681,6 +780,44 @@ fun SettingsTab(settingsStore: SettingsStore) {
         )
     }
 
+}
+
+@Composable
+private fun CheckParamSlider(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    valueLabel: @Composable (Float) -> String,
+    onValueChangeFinished: (Float) -> Unit
+) {
+    var localValue by remember(value) { mutableFloatStateOf(value) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                valueLabel(localValue),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Slider(
+            value = localValue,
+            onValueChange = { localValue = it },
+            valueRange = valueRange,
+            steps = steps,
+            onValueChangeFinished = { onValueChangeFinished(localValue) }
+        )
+    }
 }
 
 @Composable

@@ -32,7 +32,8 @@ class ProxyHealthService(
     private val tcpTimeoutMs: Int = 3500,
     private val availabilityConcurrency: Int = 12,
     private val refineConcurrency: Int = 2,
-    private val strictMode: Boolean = false
+    private val strictMode: Boolean = false,
+    private val strictAttempts: Int = 2
 ) {
     companion object {
         /**
@@ -73,7 +74,8 @@ class ProxyHealthService(
                 port = proxy.port,
                 secretHex = proxy.secret,
                 timeoutMs = mtProxyTimeoutMs,
-                strict = strictMode
+                strict = strictMode,
+                strictAttempts = strictAttempts
             )
             val tcpPing = measureTcpPing(proxy.server, proxy.port, proxy.secret)
             if (mtPing == null && (tcpPing == null || strictMode)) {

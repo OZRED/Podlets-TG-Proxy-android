@@ -21,13 +21,15 @@ class MtProxyVerifierTest {
     @Test
     fun measurePing_strictFlagIsOptional() {
         // Both signatures compile: non-strict (default) and strict modes are exposed.
+        // measurePing(host, port, secretHex, timeoutMs, strict, strictAttempts).
         MtProxyVerifier::class.java.methods
             .filter { it.name == "measurePing" }
             .let { overloads ->
                 assertEquals(1, overloads.size)
                 val params = overloads[0].parameters
-                assertEquals(5, params.size)
+                assertEquals(6, params.size)
                 assertEquals(Boolean::class.java, params[4].type)
+                assertEquals(Int::class.java, params[5].type)
             }
     }
 

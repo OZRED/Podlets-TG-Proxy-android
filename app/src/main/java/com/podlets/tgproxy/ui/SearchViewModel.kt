@@ -203,7 +203,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 val timeoutMs = settingsStore.proxyCheckTimeoutMs.first()
                 val healthService = ProxyHealthService(
                     mtProxyTimeoutMs = timeoutMs,
-                    strictMode = settingsStore.strictProxyCheck.first()
+                    tcpTimeoutMs = settingsStore.tcpCheckTimeoutMs.first(),
+                    availabilityConcurrency = settingsStore.scanConcurrency.first(),
+                    strictMode = settingsStore.strictProxyCheck.first(),
+                    strictAttempts = settingsStore.strictCheckAttempts.first()
                 )
 
                 feedService.fetchToList(
@@ -436,7 +439,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 val timeoutMs = settingsStore.proxyCheckTimeoutMs.first()
                 val healthService = ProxyHealthService(
                     mtProxyTimeoutMs = timeoutMs,
-                    strictMode = settingsStore.strictProxyCheck.first()
+                    tcpTimeoutMs = settingsStore.tcpCheckTimeoutMs.first(),
+                    availabilityConcurrency = settingsStore.scanConcurrency.first(),
+                    strictMode = settingsStore.strictProxyCheck.first(),
+                    strictAttempts = settingsStore.strictCheckAttempts.first()
                 )
 
                 // Phase 1: availability scan
@@ -573,7 +579,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
             val timeoutMs = settingsStore.proxyCheckTimeoutMs.first()
             val healthService = ProxyHealthService(
                 mtProxyTimeoutMs = timeoutMs,
-                strictMode = settingsStore.strictProxyCheck.first()
+                tcpTimeoutMs = settingsStore.tcpCheckTimeoutMs.first(),
+                availabilityConcurrency = settingsStore.scanConcurrency.first(),
+                strictMode = settingsStore.strictProxyCheck.first(),
+                strictAttempts = settingsStore.strictCheckAttempts.first()
             )
             val result = withContext(Dispatchers.IO) { healthService.checkOne(entry) }
             if (result.isAvailable) {
