@@ -6,10 +6,10 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Android_8.0+-3DDC84?logo=android&logoColor=white" alt="Android">
+  <img src="https://img.shields.io/badge/Platform-Android_5.0+-3DDC84?logo=android&logoColor=white" alt="Android">
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_Material_3-4285F4?logo=jetpackcompose&logoColor=white" alt="Compose">
   <img src="https://img.shields.io/badge/Core-Rust_JNI-DEA584?logo=rust&logoColor=white" alt="Rust Core">
-  <img src="https://img.shields.io/badge/Status-Stable_v1.0.3-success" alt="Version">
+  <img src="https://img.shields.io/badge/Status-Stable_v1.0.4-success" alt="Version">
 </p>
 
 ---
@@ -38,12 +38,14 @@
 * **Двухфазная проверка пинга и умный сканер**:
   * *Фаза 1*: Быстрый параллельный TCP-тест для моментального выявления доступных хостов.
   * *Фаза 2*: Полное MTProto рукопожатие с замером истинного времени отклика сервера.
+  * *Режимы проверки*: Переключатель «Обычная / Строгая» и настраиваемые параметры (таймаут проверки, TCP-таймаут, потоков сканирования, попыток подтверждения) в настройках.
+  * *Строгая проверка*: Прокси подтверждается только сквозным обменом req_pq/resPQ с живым Telegram DC — мёртвые и фейковые серверы отсеиваются.
   * *Проверка своих прокси*: Вставка и проверка любого списка прокси (текст или ссылки `tg://proxy?...`, `https://t.me/proxy?...`).
   * *Экспорт всех прокси*: Копирование всех проверенных рабочих прокси в буфер обмена в один клик.
   * *Пакетное открытие в Telegram*: Открытие Топ-5 лучших серверов стопкой карточек на экране Telegram или отправка всего списка проверенных прокси в чат/«Избранное».
   * *Автономный кэш*: Найденные серверы сохраняются на устройстве (`cached_proxies.json`) и доступны сразу при перезапуске.
 * **Глубокая интеграция с Android**:
-  * **Foreground Service**: Надежная фоновая работа службы прокси с быстрыми действиями в шторке («Подключить прокси», «Перезапустить», «Отключить»).
+  * **Foreground Service**: Надежная фоновая работа службы прокси с быстрыми действиями в шторке («Подключить прокси», «Отключить»).
   * **Устойчивость при смене сети**: Автоматический сброс подвисших пулов подключений при переключении Wi-Fi ↔ мобильный интернет (`NetworkCallback`).
   * **Адаптивный WakeLock**: Удержание процессора только при наличии активных соединений и автоматическое освобождение в простое для экономии батареи.
   * **Плитка в шторке (Quick Settings)**: Включение и отключение прокси прямо из шторки быстрых настроек Android.
@@ -93,7 +95,7 @@ git clone https://github.com/OZRED/Podlets-TG-Proxy-android.git
 cd Podlets-TG-Proxy-android
 
 # Сборка Debug APK под ARM64
-./gradlew.bat assembleArm64Debug
+./gradlew assembleArm64Debug
 
 # Или сборка всех релизных APK скриптом (Windows)
 build_apk.bat
@@ -135,12 +137,14 @@ It uniquely combines two complementary proxy technologies into a unified, intuit
 * **Accurate 2-Phase Health Checking & Scanner**:
   * *Phase 1*: High-concurrency TCP socket ping for near-instant availability indication.
   * *Phase 2*: Full MTProto cryptographic handshake for genuine server responsiveness measurement.
+  * *Check modes*: "Normal / Strict" switch plus configurable parameters (check timeout, TCP timeout, scan threads, verification attempts) in Settings.
+  * *Strict verification*: A proxy is accepted only after a full req_pq/resPQ exchange with a live Telegram DC — dead and fake servers are filtered out.
   * *Custom Proxy Validation*: Input or paste arbitrary text containing `tg://proxy?...` or `https://t.me/proxy?...` to verify your own proxies.
   * *Bulk Export*: 1-tap top-bar action to copy all active proxies formatted as a `tg://proxy` list directly to clipboard.
   * *Bulk Open in Telegram*: 1-tap action to either open Top 5 fastest proxies stacked as native cards in Telegram, or send the full verified list directly to Telegram chat / Saved Messages.
   * *Persistent Cache*: Discovered proxies are cached on-device (`cached_proxies.json`) so they remain available instantly across app restarts.
 * **Deep Android System Integration**:
-  * **Foreground Service**: Keeps the local proxy active reliably in the background with rich status notification actions (Connect proxy in Telegram, Restart, Disconnect).
+  * **Foreground Service**: Keeps the local proxy active reliably in the background with rich status notification actions (Connect proxy in Telegram, Disconnect).
   * **Network Switch Recovery**: Automatically resets stale native connection pools on Wi-Fi ↔ LTE switches (`NetworkCallback`).
   * **Adaptive WakeLock**: Holds `PARTIAL_WAKE_LOCK` only during active traffic/connections and releases it after idle periods to save battery.
   * **Quick Settings Tile**: Toggle proxy on/off directly from the Android quick settings notification shade.
@@ -198,7 +202,8 @@ build_apk.bat
 ```
 
 Output APK files are located at:
-`app/build/outputs/apk/`
+* `app/release/` — final artifacts produced by `build_apk.bat` (recommended)
+* `app/build/outputs/apk/` — raw Gradle output
 
 ---
 
